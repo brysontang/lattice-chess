@@ -9,6 +9,6 @@
     "start": "node server.mjs",
     "test": "node --test test/engine.test.mjs",
     "analyze": "node test/balance.mjs",
-    "prove": "lean lean/LatticeChess.lean"
+    "prove": "lean lean/LatticeChess.lean && lean lean/Complexity.lean"
   }
 }

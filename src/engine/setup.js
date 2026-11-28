@@ -34,6 +34,10 @@ export function getRuleParameters(N, options = {}) {
     castleDistance,
     knightScaleK,
     obliqueReachCap: Math.max(1, N - 3),
+    // Set options.fiftyMoveRule = false to drop the automatic draw. With the rule, every game
+    // has polynomially bounded length (=> PSPACE); without it, the game is EXPTIME-complete.
+    // See docs/COMPLEXITY.md.
+    fiftyMoveRule: options.fiftyMoveRule !== false,
     fiftyMoveLimit: Math.max(50, Math.round(50 * (N / 8))),
   };
 }

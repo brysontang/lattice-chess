@@ -26,7 +26,10 @@ export class ChessGame {
   constructor(N = 8, options = {}) {
     this.config = createGameConfig(N, options);
     this.N = N;
-    this.options = { adaptiveScaling: options.adaptiveScaling !== false };
+    this.options = {
+      adaptiveScaling: options.adaptiveScaling !== false,
+      fiftyMoveRule: options.fiftyMoveRule !== false,
+    };
     this._initPiecePool();
     this._initZobrist();
     this.reset();
@@ -818,7 +821,7 @@ export class ChessGame {
     }
 
     const limitHalfmoves = this.config.rules.fiftyMoveLimit * 2;
-    if (this.halfmoveClock >= limitHalfmoves) {
+    if (this.config.rules.fiftyMoveRule && this.halfmoveClock >= limitHalfmoves) {
       return {
         over: true,
         outcome: 'draw',

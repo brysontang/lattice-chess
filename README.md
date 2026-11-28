@@ -17,6 +17,7 @@ A zero-dependency generalization of chess to arbitrary $N \times N$ boards ($N \
 - **Scale-Invariant Adaptive Leaper Scaling** — Scaling leaper hop caps as $k = \max(1, \lfloor N / (4b) \rfloor)$ keeps Knight/Rook mobility and board transit speed $O(1)$ across all $N$, preventing the $>50\%$ decay of classic unscaled Knights on large boards.
 - **Zero Move-0 Opening Snipes & 100% Move-0 Pawn Defense** — Oblique riders ($b \ge 2$) are capped at Chebyshev span $N - 3$ (unrestricted from the center for $N \ge 6$, zero Move-0 threats for all $N \ge 5$), and odd-$N$ rosters use parity-preserving wing pairing to maintain exact Light/Dark color-complex balance.
 - **Mechanically Verified Lean 4 Proofs** — 34 sorry-free theorems in [`lean/LatticeChess.lean`](./lean/LatticeChess.lean) (Lean 4 core, zero external dependencies) proving $D_4$ symmetry, color-bound unreachability, odd/even mirror parity, Move-0 safety, central unboundedness, leaper collapse vs. two-sided uniform scale invariance for all $N \ge 8$, pawn midline meeting, and castling bounds.
+- **Computational Complexity** — With the scaled fifty-move rule every game provably lasts $O(N^4)$ plies, so deciding the winner is in PSPACE; with `fiftyMoveRule: false` it is in EXPTIME and EXPTIME-hard by adapting Fraenkel–Lichtenstein. See [`docs/COMPLEXITY.md`](./docs/COMPLEXITY.md).
 - **Interactive Web App + Adaptive AI + Balance Lab** — Play any $N \times N$ (`5×5` to `28×28+`) against an adaptive alpha-beta AI or in AI-vs-AI watch mode, inspect live SVG movement vectors, explore scaling curves in the **Balance Lab**, and visualize $D_4$ rays & BFS transit heatmaps in the **Piece Atlas**.
 
 ---
@@ -43,8 +44,11 @@ npm run prove
 
 ```text
 ├── DESIGN.md                 # Full mathematical specification & scaling proofs
+├── docs/
+│   └── COMPLEXITY.md         # PSPACE / EXPTIME analysis of deciding the winner
 ├── lean/
-│   └── LatticeChess.lean     # Mechanically verified Lean 4 proofs (34 theorems, 0 sorry)
+│   ├── LatticeChess.lean     # Mechanically verified Lean 4 proofs (34 theorems, 0 sorry)
+│   └── Complexity.lean       # Game-length bound & repetition lemmas (17 theorems, 0 sorry)
 ├── src/
 │   ├── engine/
 │   │   ├── geometry.js       # D4 symmetry orbits, adaptive hop scaling, piece definitions
