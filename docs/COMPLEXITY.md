@@ -4,7 +4,7 @@ This note asks how hard it is to decide who wins a lattice-chess position as the
 
 | Variant | Engine option | Upper bound | Lower bound | Status |
 |---|---|---|---|---|
-| **With** the fifty-move rule (default) | `fiftyMoveRule: true` | **PSPACE** | **PSPACE-hard** | **PSPACE-complete.** Upper bound: game-length bound in Lean, for the Lean port of the rules (§2). Hardness: paper proof, with the fifty-move step in Lean (§5) |
+| **With** the fifty-move rule (default) | `fiftyMoveRule: true` | **PSPACE** | **PSPACE-hard** | **PSPACE-complete.** Upper bound: game-length bound in Lean, for the Lean port of the rules (§2). Hardness: F–L's construction (paper), with the QBF encoding and the fifty-move step proved in Lean (§5) |
 | **Without** the fifty-move rule | `fiftyMoveRule: false` | **EXPTIME** | **EXPTIME-hard** | **EXPTIME-complete.** Upper bound: key lemma in Lean (§3). Hardness: transferring Fraenkel–Lichtenstein's construction (paper proof, §4) |
 
 Unless PSPACE = EXPTIME (open, and widely believed false), the default game is therefore **not** EXPTIME-complete. The fifty-move rule changes the game's complexity class, not just its pacing.
@@ -118,7 +118,7 @@ These are fixed-size instances. F–L's argument needs the same facts for every 
 
 ## 5. With the fifty-move rule: PSPACE-hardness
 
-**Theorem D (paper proof; the fifty-move step in Lean).** With the default fifty-move rule, LATTICE-CHESS is **PSPACE-hard**, and so PSPACE-complete by Theorem A.
+**Theorem D (paper proof; steps 1 and 4 in Lean).** With the default fifty-move rule, LATTICE-CHESS is **PSPACE-hard**, and so PSPACE-complete by Theorem A.
 
 F–L's construction alone does not give this. Their source game $G_3$ lets players flip variables forever, so its plays can be exponentially long, while under the fifty-move rule any long stretch without a pawn move or capture is a draw. The proof first restricts to short $G_3$ instances, then makes the board so large that the fifty-move limit is never reached.
 
@@ -155,7 +155,13 @@ Every term has at most 4 literals ($G_3$ allows 12).
 
 So White wins this $G_3$ instance if and only if the QBF is true, and every play ends within $2n+2$ moves.
 
-`scripts/gadgets/qbf-g3.mjs` checks this on 20,000 random QBFs with $n \le 3$, also as part of `npm test`. It checks that White wins exactly when the QBF is true, that Black forces White's loss within $n+1$ turns when it is false, and that along every intended line only the intended flips survive. This is a test, not a proof.
+**This step is proved in Lean** ([`lean/LatticeChess/G3.lean`](../lean/LatticeChess/G3.lean), standard axioms only), for every $n \ge 1$ and every well-formed CNF:
+- `encode_wins`: if the QBF is true, White forces a win within $n+1$ turns;
+- `encode_loses`: if it is false, Black forces White's loss within $n+1$ turns;
+- `encode_never_wins`: if it is false, White has no forced win at any depth;
+- `encode_correct`: the game's value is exactly the QBF's value.
+
+`scripts/gadgets/qbf-g3.mjs` also tests the encoding on 20,000 random QBFs (part of `npm test`).
 
 ### Step 2: F–L's construction on these instances
 
@@ -188,11 +194,11 @@ The padding step needs the fifty-move limit to grow with the board, as lattice c
 
 ## 6. What a full formalization would need
 
-Done so far: the rules of lattice chess as Lean definitions (`Rules.lean`, tested against the engine), the combinatorial cores of both upper bounds (game length for the actual rules, repetition-freeness), the fifty-move padding step of Theorem D (`ForcedWins.lean`), and the first hardness gadget (the queen race, checked on fixed-size boards). A complete machine-checked result would additionally need:
+Done so far: the rules of lattice chess as Lean definitions (`Rules.lean`, tested against the engine), the combinatorial cores of both upper bounds (game length for the actual rules, repetition-freeness), steps 1 and 4 of Theorem D (the short QBF encoding in `G3.lean`, the fifty-move padding in `ForcedWins.lean`), and the first hardness gadget (the queen race, checked on fixed-size boards). A complete machine-checked result would additionally need:
 
 1. a machine model with time/space cost (no such library exists in core Lean; Mathlib has partial Turing-machine support but no complexity classes);
 2. formal definitions of PSPACE, EXPTIME and polynomial-time reductions;
-3. formalized source problems: Stockmeyer–Chandra's $G_3$, and QBF with the short $G_3$ encoding of §5;
+3. formalized source problems: Stockmeyer–Chandra's $G_3$ as EXPTIME-complete (the short QBF encoding of §5 is already proved, in `G3.lean`);
 4. the gadget reduction itself, which is the bulk of the work: the remaining gadgets (switches, Boolean controllers, crossings, altars), proofs for every size, and the argument that they compose.
 
 As far as we know, no chess-hardness reduction has been formalized in any proof assistant.
