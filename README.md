@@ -59,7 +59,8 @@ npm run crosscheck
 │   │   ├── G3.lean           # QBF -> short G3 game, proved (PSPACE-hardness, step 1)
 │   │   ├── ForcedWins.lean   # Forced wins with and without the fifty-move rule
 │   │   ├── Gadgets.lean      # Kernel-checked hardness gadgets: queen races
-│   │   └── Switch.lean       # Kernel-checked one-way switch
+│   │   ├── Switch.lean       # Kernel-checked one-way switch
+│   │   └── Walls.lean        # Stuck pieces and walls, for every board size
 │   └── Crosscheck.lean       # Lean-vs-JS differential test executable
 ├── src/
 │   ├── engine/

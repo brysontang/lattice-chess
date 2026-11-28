@@ -214,7 +214,17 @@ Done so far: the rules of lattice chess as Lean definitions (`Rules.lean`, teste
 1. a machine model with time/space cost (no such library exists in core Lean; Mathlib has partial Turing-machine support but no complexity classes);
 2. formal definitions of PSPACE, EXPTIME and polynomial-time reductions;
 3. formalized source problems: Stockmeyer–Chandra's $G_3$ as EXPTIME-complete (the short QBF encoding of §5 is already proved, in `G3.lean`);
-4. the gadget reduction itself, which is the bulk of the work: the remaining gadgets (switches, Boolean controllers, crossings, altars), proofs for every size, and the argument that they compose.
+4. the gadget reduction itself, which is the bulk of the work: the remaining gadgets (Boolean controllers, crossings, altars), proofs for every size, and the argument that they compose.
+
+**Toward gadgets of every size.** The races and the switch above are checked on fixed boards. The reduction needs them at every size, which means reasoning about a whole family of boards. [`Walls.lean`](../lean/LatticeChess/Walls.lean) proves the first ingredient for every position and every board size:
+- a blocked pawn is stuck, and so is a piece hemmed in by its own pieces;
+- if every piece of the side to move is stuck, it has no legal move;
+- a solid back-to-back wall cannot move on any board size.
+
+The race still needs three more ingredients, each proved for the whole family:
+- the queen's moves along a staircase of any length;
+- the two kings having no legal moves (this needs attack reasoning, because a king's pocket borders defended enemy pawns);
+- the game-tree induction over the race itself.
 
 As far as we know, no chess-hardness reduction has been formalized in any proof assistant.
 
