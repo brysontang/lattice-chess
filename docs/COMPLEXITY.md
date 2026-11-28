@@ -114,7 +114,22 @@ The first gadget is built and checked: the queen race, the timing primitive behi
 
 These are fixed-size instances. F–L's argument needs the same facts for every length (parametric proofs), and it needs the other gadgets too.
 
-**Next: the one-way switch.** A queen's reachability on a fixed board is symmetric: any slide that goes one way also goes back. So a one-way switch cannot come from geometry alone. It needs a reply from White that only becomes available depending on the direction the queen came from. F–L use a pawn that can step forward only after the queen has captured the pawn in front of it, and that step opens a line of bishops covering the backward route. Their black queens travel through White's walls along corridors lined with black pawns, so that white pawns cannot attack them.
+### Machine-checked so far: the one-way switch
+
+A one-way switch lets a black queen through a stretch of White's wall in one direction only; F–L use switches to stop queens running backwards through the network. The switch is built and checked in [`lean/LatticeChess/Switch.lean`](../lean/LatticeChess/Switch.lean), on a 12×12 board with the real roster.
+
+- **Why it needs a trap.** A queen's reachability on a fixed board is symmetric: any slide can be retraced. So a one-way switch cannot come from geometry alone. It needs a reply from White that only becomes available depending on the direction the queen came from.
+- **The mechanism.** The gate square holds a white pawn U, with a second white pawn L directly below it. L is all that blocks two white rooks aimed along the A corridor.
+  - **A → B:** the queen comes along the corridor while the rooks are blocked, captures U on the gate, and leaves diagonally, off the rooks' line.
+  - **B → A:** the queen captures U and must then step onto the rooks' line. Now L can step up into the empty gate, the rooks see down the line, and the queen is captured wherever it stops.
+- **What the kernel checks** (`decide +kernel`, standard axioms only):
+  - only the intended pieces can move;
+  - neither king is in check;
+  - **A → B is open:** Black forces its queen through in 4 moves, against every White reply (`switch_forward`);
+  - **B → A is shut:** Black cannot get through in 4 moves, the length of the open route, whatever it plays (`switch_backward_blocked`).
+
+  Each claim is checked against a stated strategy, and soundness lemmas turn that into the strategy-free statement. The 4-move backward check is split by Black's first two moves, because one tree at once needs more memory than the build machine has.
+- **Stronger checks with the JS engine** (`scripts/gadgets/switch.mjs`, part of `npm test`): a full search shows Black cannot get through backwards in 6 moves (162,294 positions), and White's simple strategy (capture the queen if possible, else spring the trap, else wait) holds for 8.
 
 ## 5. With the fifty-move rule: PSPACE-hardness
 

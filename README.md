@@ -56,7 +56,10 @@ npm run crosscheck
 │   │   ├── Complexity.lean   # Potential–clock lemma & repetition lemmas
 │   │   ├── Rules.lean        # The rules as executable Lean functions
 │   │   ├── GameLength.lean   # O(N⁴) game-length bound for those rules
-│   │   └── Gadgets.lean      # Kernel-checked hardness gadgets (queen race)
+│   │   ├── G3.lean           # QBF -> short G3 game, proved (PSPACE-hardness, step 1)
+│   │   ├── ForcedWins.lean   # Forced wins with and without the fifty-move rule
+│   │   ├── Gadgets.lean      # Kernel-checked hardness gadgets: queen races
+│   │   └── Switch.lean       # Kernel-checked one-way switch
 │   └── Crosscheck.lean       # Lean-vs-JS differential test executable
 ├── src/
 │   ├── engine/
@@ -74,6 +77,7 @@ npm run crosscheck
 │   ├── export-crosscheck.mjs # Exports engine positions + perft for the Lean cross-check
 │   └── gadgets/
 │       ├── race.mjs          # Builds and checks the queen-race gadget boards
+│       ├── switch.mjs        # Builds and checks the one-way switch
 │       └── qbf-g3.mjs        # Checks the QBF -> short G3 encoding (Theorem D, step 1)
 ├── test/
 │   ├── engine.test.mjs       # FIDE Perft & N=5..32 invariant test suite

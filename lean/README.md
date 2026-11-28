@@ -20,6 +20,7 @@ From the repository root, `npm run prove` does the same, and `npm run crosscheck
 | `LatticeChess/G3.lean` | Stockmeyer–Chandra's game G₃ and the short encoding of QBF used for PSPACE-hardness: the game's value is exactly the QBF's value (`encode_correct`), and the loser loses within n+1 turns (`encode_wins`, `encode_loses`, `encode_never_wins`). Self-contained; does not use the chess rules |
 | `LatticeChess/ForcedWins.lean` | Bounded forced-mate search with and without the fifty-move rule, and proofs that the rule cannot change a forced win that fits on the clock (`winsWithin50_of_room`, `winsWithin50_imp`): the padding step of the PSPACE-hardness proof |
 | `LatticeChess/Gadgets.lean` | Building blocks of the hardness reduction as concrete positions, with claims checked by the kernel (`decide +kernel`): the queen race, F–L's timing primitive, on seven 16×16 boards (26 theorems) |
+| `LatticeChess/Switch.lean` | A one-way switch for a black queen on a 12×12 board, checked by the kernel: the queen gets through A → B in 4 moves against every White reply (`switch_forward`), and cannot get through B → A in 4 moves whatever it plays (`switch_backward_blocked`) |
 | `Crosscheck.lean` | Executable that recomputes perft, the per-move perft split and the game status for positions exported by the JS engine |
 
 Every theorem depends only on Lean's standard axioms (`propext`, `Classical.choice`, `Quot.sound`). There is no `sorry` and no `native_decide`.
