@@ -64,3 +64,7 @@ npm run prove
 ├── styles.css
 └── server.mjs                # Zero-dependency local static server
 ```
+
+## License
+
+MIT © Bryson Tang. See [LICENSE](LICENSE).

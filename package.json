@@ -2,6 +2,8 @@
   "name": "lattice-chess-nxn",
   "version": "1.0.0",
   "description": "Generalized NxN Lattice Chess with scale-invariant piece geometry, balance analyzer, and adaptive AI",
+  "license": "MIT",
+  "author": "Bryson Tang",
   "type": "module",
   "scripts": {
     "start": "node server.mjs",
