@@ -2,6 +2,12 @@
 
 A zero-dependency generalization of chess to arbitrary $N \times N$ boards ($N \ge 5$, both even and odd) that preserves **exact FIDE standard chess at $8 \times 8$**, extends piece movement cleanly through the **$D_4$ integer lattice**, keeps piece power **scale-invariant as $N \to \infty$**, and includes **mechanically verified Lean 4 proofs** of its core geometric and balance theorems.
 
+<p align="center">
+  <img src="./assets/16x16-pawn-first-moves.png" alt="16x16 Lattice Chess showing a White pawn's 6 legal first moves from h2 to h8" width="100%" />
+</p>
+
+> *Yes, on 16×16 a pawn really can launch 6 squares up the board on move 1 (`h2 → h3…h8`) — the exact geometric generalization of `1. e4` so opposing pawns still meet face-to-face at the midline, leaving a 5-square generalized en passant trail behind it.*
+
 ---
 
 ## Highlights
