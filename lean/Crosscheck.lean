@@ -68,9 +68,11 @@ def parseEp (s : String) : Option (Option EpTrail) :=
 
 def sqStr (s : Sq) : String := s!"{s.1}.{s.2}"
 
+/-- Same notation as `moveStr` in scripts/export-crosscheck.mjs. Castling is labelled: on
+    small boards it moves the king one file, like an ordinary king step. -/
 def moveStr : Move → String
-  | .step f t | .push f t | .pawnCapture f t | .enPassant f t _ | .castle f t _ _ =>
-    s!"{sqStr f}-{sqStr t}"
+  | .step f t | .push f t | .pawnCapture f t | .enPassant f t _ => s!"{sqStr f}-{sqStr t}"
+  | .castle f t _ _ => s!"{sqStr f}-{sqStr t}=castle"
   | .promote f t k => s!"{sqStr f}-{sqStr t}={kindCode k}"
 
 def statusStr : Variant.Outcome → String
@@ -156,45 +158,53 @@ def check (c : Case) : List String := Id.run do
     let extra := leanRoot.filter (· ∉ jsRoot)
     errs := errs ++ [s!"root moves differ: missing {missing}, extra {extra}"]
   else
-    for m in legal do
-      let n := perftFast V (playFlat V p m) (c.depth - 1)
-      match c.divide.find? (·.1 = moveStr m) with
-      | some (_, jsN) =>
-        if n ≠ jsN then errs := errs ++ [s!"divide {moveStr m}: lean {n}, js {jsN}"]
-      | none => pure ()
+    -- Compare the root divide as a multiset of (move, count) pairs, and the total.
+    let leanDivide := legal.map fun m => (moveStr m, perftFast V (playFlat V p m) (c.depth - 1))
+    let key (e : String × Nat) : String := s!"{e.1}:{e.2}"
+    let leanSorted := (leanDivide.map key).mergeSort (· ≤ ·)
+    let jsSorted := (c.divide.map key).mergeSort (· ≤ ·)
+    if leanSorted ≠ jsSorted then
+      let onlyLean := leanSorted.filter (· ∉ jsSorted)
+      let onlyJs := jsSorted.filter (· ∉ leanSorted)
+      errs := errs ++ [s!"divide differs: lean only {onlyLean}, js only {onlyJs}"]
+    let total := if c.depth = 0 then 1 else (leanDivide.map (·.2)).sum
+    if total ≠ c.perft then errs := errs ++ [s!"perft: lean {total}, js {c.perft}"]
   errs
 
 def fideStartPerft : List (Nat × Nat) := [(1, 20), (2, 400), (3, 8902), (4, 197281)]
 
 def main (args : List String) : IO UInt32 := do
-  -- Built-in sanity check: the FIDE starting position.
+  -- Built-in sanity check (the FIDE starting position), run alongside the positions below.
+  let fideTask := Task.spawn fun _ => fideStartPerft.map fun (d, _) => fide.perft fide.initial d
   let mut failures := 0
-  let mut got : List Nat := []
-  for (d, expected) in fideStartPerft do
-    let n := fide.perft fide.initial d
-    got := got ++ [n]
-    if n ≠ expected then
-      IO.println s!"FAIL fide start perft {d}: lean {n}, expected {expected}"
-      failures := failures + 1
-  IO.println s!"fide start perft 1..4 = {got} (expected {fideStartPerft.map (·.2)})"
   let input ← match args with
     | [path] => IO.FS.readFile path
     | _ => (← IO.getStdin).readToEnd
   let lines := (input.splitOn "\n").filter (· ≠ "")
+  -- Check positions in parallel (one task each); report in input order.
+  let jobs := lines.map fun line =>
+    match parseCase line with
+    | .error e => (line, Except.error e, Task.pure [])
+    | .ok c => (line, Except.ok c, Task.spawn fun _ => check c)
   let mut checked := 0
   let mut nodes := 0
-  for line in lines do
-    match parseCase line with
+  for (line, parsed, task) in jobs do
+    match parsed with
     | .error e =>
       IO.println s!"PARSE ERROR ({e}): {line.take 80}"
       failures := failures + 1
     | .ok c =>
       checked := checked + 1
       nodes := nodes + c.perft
-      let errs := check c
+      let errs := task.get
       unless errs.isEmpty do
         failures := failures + 1
         IO.println s!"MISMATCH {c.label} (N={c.V.N}, depth {c.depth}):"
         for e in errs do IO.println s!"  {e}"
+  let got := fideTask.get
+  IO.println s!"fide start perft 1..4 = {got} (expected {fideStartPerft.map (·.2)})"
+  if got ≠ fideStartPerft.map (·.2) then
+    IO.println "FAIL fide start perft"
+    failures := failures + 1
   IO.println s!"checked {checked} positions ({nodes} perft nodes): {failures} failure(s)"
   return if failures = 0 then 0 else 1

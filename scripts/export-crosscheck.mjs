@@ -54,7 +54,10 @@ function moveStr(N, m) {
   const fy = (m.from - fx) / N;
   const tx = m.to % N;
   const ty = (m.to - tx) / N;
-  return `${fx}.${fy}-${tx}.${ty}${m.promotion ? `=${m.promotion}` : ''}`;
+  // Castling is labelled explicitly: on small boards it moves the king one file, which would
+  // otherwise read exactly like an ordinary king step.
+  const suffix = m.promotion ? `=${m.promotion}` : (m.isCastle ? '=castle' : '');
+  return `${fx}.${fy}-${tx}.${ty}${suffix}`;
 }
 
 function serialize(game, depth, label) {
