@@ -4,14 +4,14 @@ This note asks how hard it is to decide who wins a lattice-chess position as the
 
 | Variant | Engine option | Upper bound | Lower bound | Status |
 |---|---|---|---|---|
-| **With** the fifty-move rule (default) | `fiftyMoveRule: true` | **PSPACE** | PSPACE-hard expected | upper bound proved (key lemma in Lean); hardness open |
+| **With** the fifty-move rule (default) | `fiftyMoveRule: true` | **PSPACE** | PSPACE-hard expected | upper bound proved (game-length bound in Lean, for the Lean port of the rules); hardness open |
 | **Without** the fifty-move rule | `fiftyMoveRule: false` | **EXPTIME** | **EXPTIME-hard** | upper bound proved (key lemma in Lean); hardness by adapting Fraenkel–Lichtenstein, with the proof obligations listed in §4 |
 
 Unless PSPACE = EXPTIME (open, and widely believed false), the default game is therefore **not** EXPTIME-complete. The fifty-move rule changes the game's complexity class, not just its pacing.
 
 What each label means:
 
-- **Lean**: kernel-checked in [`lean/Complexity.lean`](../lean/Complexity.lean). It needs only Lean's standard axioms and has no `sorry`.
+- **Lean**: kernel-checked in [`lean/LatticeChess/`](../lean/LatticeChess/). It needs only Lean's standard axioms and has no `sorry`.
 - **Paper**: a complete argument written here that is not machine-checked.
 - **Sketch**: the argument structure plus explicit obligations that still have to be verified.
 
@@ -31,16 +31,19 @@ What each label means:
 $$(N^2(N+1) + 1)\cdot 2L(N) \;\le\; (N^2(N+1)+1)(14N+100) = O(N^4)$$
 plies. At $N = 8$ that is at most 57,700 plies. Hence LATTICE-CHESS with the fifty-move rule is in **PSPACE**.
 
-*Proof of the length bound* (`game_length_le`, `game_length_poly` in Lean):
+*The length bound is proved in Lean for the rules themselves.* [`lean/LatticeChess/Rules.lean`](../lean/LatticeChess/Rules.lean) ports the engine's rules to Lean: move generation, `play`, check, castling, generalized en passant, promotion and game status. [`lean/LatticeChess/GameLength.lean`](../lean/LatticeChess/GameLength.lean) proves, directly from that move generator:
 
 1. **Potential.** Let $\Phi = \sum_{\text{pawns}} (d + 2) + \#\text{officers}$, where $d$ is a pawn's distance to its promotion rank and officers are all non-pawn men (kings included).
-2. **Pawn moves and captures lower $\Phi$.** These are exactly the plies that reset `halfmoveClock` in `ChessGame.makeMoveFast`. Pushes, diagonal captures and en passant lower some $d$. A promotion swaps a weight of $d+2 \ge 2$ for 1. A capture removes a man. Each such ply is a nonempty sequence of these events, so $\Phi$ strictly decreases (`irreversible_phi_lt`).
-3. **Every other ply** (piece moves, castling) leaves material, and therefore $\Phi$, unchanged.
-4. **$\Phi \le N^2(N+1)$**, because there are at most $N^2$ men and every $d \le N-1$ (`phi_le_of_onBoard`).
-5. **Potential–clock lemma** (`run_length_bound`). Between two consecutive drops of $\Phi$ there are fewer than $2L(N)$ plies, so a game has at most $(\Phi_0+1)\cdot 2L(N)$ plies.
-6. **$L(N) \le 7N + 50$** (`fiftyMoveLimit_le`). The test `fiftyMoveLimit_values` and a Node check for $N = 5,\dots,500$ confirm the Lean definition matches `getRuleParameters`.
+2. **Every pseudo-legal move lowers $\Phi$ or ticks the clock** (`pseudo_phi`).
+   - Pawn moves and captures strictly lower $\Phi$ and reset the clock. Pushes of any length, diagonal captures and en passant lower $d$. A promotion swaps a weight of $d+2 \ge 2$ for 1. A capture removes a man.
+   - Every other move (piece moves, castling) keeps $\Phi$ and adds one to the clock. The castling case uses the generalized geometry: the king lands strictly between its square and the rook's, and the rook lands on an emptied square.
+3. **$\Phi \le N^2(N+1)$** on every board (`phi_le`).
+4. **Potential–clock lemma** (`run_length_bound` in [`Complexity.lean`](../lean/LatticeChess/Complexity.lean)). Between two drops of $\Phi$ there are fewer than $2L(N)$ plies, so a game has at most $(\Phi_0+1)\cdot 2L(N)$ plies.
+5. **$L(N) \le 7N + 50$** (`fiftyMoveLimit_le`). It agrees with `getRuleParameters` for $N = 5,\dots,500$.
 
-The bridge from the engine to the Lean model is checked by the test "Lean material model matches the engine". On random games at $N = 5, 8, 9, 12$, $\Phi$ strictly drops on every ply that resets the clock and is unchanged on every other ply.
+The resulting theorems are `game_length_le` (any game in which every move is legal and played from a position whose status is `ongoing`, for any repetition count), `legalGame_length_poly` (the $O(N^4)$ closed form) and `fide_game_length_le` (57,700 plies for standard chess).
+
+*The Lean rules are the engine's rules.* That step is tested, not proved. `npm run crosscheck` exports positions from the JS engine and checks that the Lean port gives identical perft counts, root moves and game status. The positions are starting positions for $N = 5$–$40$, the FIDE perft suite, positions from random games, and random sparse positions covering every roster piece and every draw rule. An engine-side test also checks on random games that $\Phi$ drops exactly when `halfmoveClock` resets.
 
 *From length to PSPACE (paper).* Evaluate the game tree by depth-first minimax:
 
@@ -90,13 +93,12 @@ Discharging these obligations needs a careful re-reading of the F–L gadgets. I
 
 ## 5. What a full formalization would need
 
-The Lean file proves the combinatorial cores (game-length bound, repetition-freeness). A complete machine-checked result would additionally need:
+Done so far: the rules of lattice chess as Lean definitions (`Rules.lean`, tested against the engine), and the combinatorial cores of both upper bounds (game length for the actual rules, repetition-freeness). A complete machine-checked result would additionally need:
 
-1. a definition of lattice-chess legality matching `src/engine/` (or a verified extraction of the engine);
-2. a machine model with time/space cost (no such library exists in core Lean; Mathlib has partial Turing-machine support but no complexity classes);
-3. formal definitions of PSPACE, EXPTIME and polynomial-time reductions;
-4. a formalized EXPTIME-complete source problem (a Stockmeyer–Chandra game);
-5. the gadget reduction itself, which is the bulk of the work.
+1. a machine model with time/space cost (no such library exists in core Lean; Mathlib has partial Turing-machine support but no complexity classes);
+2. formal definitions of PSPACE, EXPTIME and polynomial-time reductions;
+3. a formalized EXPTIME-complete source problem (a Stockmeyer–Chandra game);
+4. the gadget reduction itself, which is the bulk of the work. With the rules now in Lean, individual gadgets can at least be stated and checked as concrete lattice-chess positions.
 
 As far as we know, no chess-hardness reduction has been formalized in any proof assistant.
 

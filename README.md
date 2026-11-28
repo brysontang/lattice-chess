@@ -17,7 +17,8 @@ A zero-dependency generalization of chess to arbitrary $N \times N$ boards ($N \
 - **Scale-Invariant Adaptive Leaper Scaling** — Scaling leaper hop caps as $k = \max(1, \lfloor N / (4b) \rfloor)$ keeps Knight/Rook mobility and board transit speed $O(1)$ across all $N$, preventing the $>50\%$ decay of classic unscaled Knights on large boards.
 - **Zero Move-0 Opening Snipes & 100% Move-0 Pawn Defense** — Oblique riders ($b \ge 2$) are capped at Chebyshev span $N - 3$ (unrestricted from the center for $N \ge 6$, zero Move-0 threats for all $N \ge 5$), and odd-$N$ rosters use parity-preserving wing pairing to maintain exact Light/Dark color-complex balance.
 - **Mechanically Verified Lean 4 Proofs** — 34 sorry-free theorems in [`lean/LatticeChess.lean`](./lean/LatticeChess.lean) (Lean 4 core, zero external dependencies) proving $D_4$ symmetry, color-bound unreachability, odd/even mirror parity, Move-0 safety, central unboundedness, leaper collapse vs. two-sided uniform scale invariance for all $N \ge 8$, pawn midline meeting, and castling bounds.
-- **Computational Complexity** — With the scaled fifty-move rule every game provably lasts $O(N^4)$ plies, so deciding the winner is in PSPACE; with `fiftyMoveRule: false` it is in EXPTIME and EXPTIME-hard by adapting Fraenkel–Lichtenstein. See [`docs/COMPLEXITY.md`](./docs/COMPLEXITY.md).
+- **Executable Rules in Lean** — The full rules (move generation, check, castling, generalized en passant, promotion, game status) are ported to Lean in [`lean/LatticeChess/Rules.lean`](./lean/LatticeChess/Rules.lean) and cross-checked against the JS engine by perft and game status on hundreds of positions from $N = 5$ to $40$ (`npm run crosscheck`). See [`lean/README.md`](./lean/README.md).
+- **Computational Complexity** — With the scaled fifty-move rule every game provably lasts $O(N^4)$ plies (proved in Lean for the ported rules), so deciding the winner is in PSPACE; with `fiftyMoveRule: false` it is in EXPTIME and EXPTIME-hard by adapting Fraenkel–Lichtenstein. See [`docs/COMPLEXITY.md`](./docs/COMPLEXITY.md).
 - **Interactive Web App + Adaptive AI + Balance Lab** — Play any $N \times N$ (`5×5` to `28×28+`) against an adaptive alpha-beta AI or in AI-vs-AI watch mode, inspect live SVG movement vectors, explore scaling curves in the **Balance Lab**, and visualize $D_4$ rays & BFS transit heatmaps in the **Piece Atlas**.
 
 ---
@@ -34,8 +35,11 @@ npm test
 # Print 8x8 calibration, N=5..24 rosters, and scale-invariance ratios
 npm run analyze
 
-# Verify all Lean 4 formal proofs (requires Lean 4)
+# Verify all Lean 4 formal proofs (requires Lean 4 via elan; the toolchain is pinned)
 npm run prove
+
+# Cross-check the Lean rules against the JS engine (perft + game status)
+npm run crosscheck
 ```
 
 ---
@@ -46,9 +50,13 @@ npm run prove
 ├── DESIGN.md                 # Full mathematical specification & scaling proofs
 ├── docs/
 │   └── COMPLEXITY.md         # PSPACE / EXPTIME analysis of deciding the winner
-├── lean/
-│   ├── LatticeChess.lean     # Mechanically verified Lean 4 proofs (34 theorems, 0 sorry)
-│   └── Complexity.lean       # Game-length bound & repetition lemmas (17 theorems, 0 sorry)
+├── lean/                     # Lake project (see lean/README.md)
+│   ├── LatticeChess.lean     # Geometry & balance proofs (34 theorems, 0 sorry)
+│   ├── LatticeChess/
+│   │   ├── Complexity.lean   # Potential–clock lemma & repetition lemmas
+│   │   ├── Rules.lean        # The rules as executable Lean functions
+│   │   └── GameLength.lean   # O(N⁴) game-length bound for those rules
+│   └── Crosscheck.lean       # Lean-vs-JS differential test executable
 ├── src/
 │   ├── engine/
 │   │   ├── geometry.js       # D4 symmetry orbits, adaptive hop scaling, piece definitions
@@ -61,6 +69,8 @@ npm run prove
 │       ├── icons.js          # Procedural sculptural SVG piece icons
 │       ├── charts.js         # Zero-dependency SVG scaling curves & geometry studio visuals
 │       └── app.js            # Interactive Play Board, Balance Lab, and Piece Atlas UI
+├── scripts/
+│   └── export-crosscheck.mjs # Exports engine positions + perft for the Lean cross-check
 ├── test/
 │   ├── engine.test.mjs       # FIDE Perft & N=5..32 invariant test suite
 │   └── balance.mjs           # CLI balance benchmark script

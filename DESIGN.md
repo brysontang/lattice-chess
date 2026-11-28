@@ -88,12 +88,15 @@ All core geometric, parity, opening-safety, and asymptotic scale-invariance theo
 - **Scale-Invariance vs. Leaper Collapse**: `unscaled_knight_collapse`, `adaptive_knight_scale_invariance`, `adaptive_knight_mult8_tight`
 - **Pawn Midline & Castling Bounds**: `pawn_pushes_never_collide`, `even_pawn_pushes_meet_at_midline`, `castle_destinations_valid`, plus kernel-decided roster audit `verified_rosters_8_9_10_12_16`.
 
-**Computational complexity** ([docs/COMPLEXITY.md](./docs/COMPLEXITY.md), proofs in [lean/Complexity.lean](./lean/Complexity.lean)): with the scaled fifty-move rule every game lasts $O(N^4)$ plies (`game_length_poly`), so deciding the winner is in PSPACE; with `fiftyMoveRule: false` the game is in EXPTIME, and EXPTIME-hard by adapting Fraenkel–Lichtenstein (sketch with listed proof obligations).
+**Executable rules in Lean** ([lean/LatticeChess/Rules.lean](./lean/LatticeChess/Rules.lean)): the complete rules (move generation, check, castling, generalized en passant, promotion, game status) are ported to Lean and cross-checked against this engine with `npm run crosscheck`. See [lean/README.md](./lean/README.md).
+
+**Computational complexity** ([docs/COMPLEXITY.md](./docs/COMPLEXITY.md), proofs in [lean/LatticeChess/GameLength.lean](./lean/LatticeChess/GameLength.lean)): with the scaled fifty-move rule every game under those rules lasts $O(N^4)$ plies (`game_length_le`), so deciding the winner is in PSPACE; with `fiftyMoveRule: false` the game is in EXPTIME, and EXPTIME-hard by adapting Fraenkel–Lichtenstein (sketch with listed proof obligations).
 
 Run the verification suite:
 
 ```bash
-npm run prove   # Type-check all Lean 4 proofs (LatticeChess.lean + Complexity.lean)
+npm run prove       # Type-check all Lean 4 proofs (cd lean && lake build)
+npm run crosscheck  # Compare the Lean rules with this engine (perft + game status)
 npm test        # FIDE 8x8 Perft (Start, Kiwipete, Pos 3, Pos 4) + N=5..32 invariant suite
 npm run analyze # Prints 8x8 calibration, N=5..24 rosters, and scale-invariance ratios
 npm start       # Launches the interactive web app at http://127.0.0.1:4821

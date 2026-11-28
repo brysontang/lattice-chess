@@ -1,0 +1,10 @@
+name = "lattice-chess"
+defaultTargets = ["LatticeChess", "crosscheck"]
+
+[[lean_lib]]
+name = "LatticeChess"
+globs = ["LatticeChess.*"]
+
+[[lean_exe]]
+name = "crosscheck"
+root = "Crosscheck"

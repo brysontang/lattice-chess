@@ -1,0 +1,51 @@
+# Lean 4 formalization
+
+A Lake project with no dependencies beyond Lean's core library (pinned in `lean-toolchain`).
+
+```bash
+cd lean
+lake build                 # type-check every proof and build the cross-check executable
+```
+
+From the repository root, `npm run prove` does the same, and `npm run crosscheck` compares the Lean rules with the JavaScript engine (see below).
+
+## Modules
+
+| File | What it contains |
+|---|---|
+| `LatticeChess.lean` | Geometry and balance theorems: D₄ orbits, color-bound parity, mirror parity, Move-0 safety, scale invariance, pawn and castling bounds, roster audits |
+| `LatticeChess/Complexity.lean` | Abstract potential–clock lemma (`run_length_bound`), the material model, and repetition-freeness of rank-decreasing plays |
+| `LatticeChess/Rules.lean` | **The rules of lattice chess as executable Lean functions**: pieces and atoms, pseudo-legal and legal move generation, `play`, check, castling, generalized en passant, promotion, insufficient material, game status, perft |
+| `LatticeChess/GameLength.lean` | Theorems about those rules: every move lowers the potential Φ or ticks the clock (`pseudo_phi`), Φ ≤ N²(N+1) (`phi_le`), and every game lasts at most (N²(N+1)+1)·2L(N) plies (`game_length_le`, `fide_game_length_le`) |
+| `Crosscheck.lean` | Executable that recomputes perft, the per-move perft split and the game status for positions exported by the JS engine |
+
+Every theorem depends only on Lean's standard axioms (`propext`, `Classical.choice`, `Quot.sound`). There is no `sorry` and no `native_decide`.
+
+## How the Lean rules relate to the JavaScript engine
+
+`LatticeChess/Rules.lean` is a line-by-line port of `src/engine/` (`geometry.js`, `setup.js`, `board.js`). A `Variant` takes the board size, the back-rank roster, and the two engine options (`adaptive`, `fiftyMoveRule`). Theorems therefore hold for any roster, not only the ones `generateBackRank` produces.
+
+Fidelity is **tested, not proved**. `npm run crosscheck` exports positions from the JS engine and checks that the Lean rules give the same perft counts, the same legal moves at the root, and the same game status:
+
+- the starting position for N = 5–17, 20, 24, 25, 32, 33 and 40, with and without adaptive scaling;
+- the standard FIDE perft suite (Kiwipete and positions 3–5);
+- positions sampled from random games;
+- random sparse positions (all roster pieces, checkmates, stalemates, fifty-move and insufficient-material draws).
+
+The executable also checks the FIDE start position directly: perft 1–4 = 20, 400, 8,902, 197,281. Use `npm run crosscheck:quick` for a fast subset.
+
+The representation differs from the engine in ways that are equivalent on every position reachable in play:
+
+- the board is a function `Sq → Option Piece`, not an array;
+- check detection finds the king by scanning, rather than tracking `kingPos`;
+- attacks are computed piece by piece, rather than with the engine's ray-from-target lookup tables (these agree because every D₄ orbit is closed under negation);
+- unbounded riders get step cap `N`, which is enough to cross any N×N board.
+
+## What is proved about the rules
+
+`GameLength.lean` proves the polynomial game-length bound that puts lattice chess (with the fifty-move rule) in PSPACE. It is proved directly from the move generator in `Rules.lean`, with no modelling assumption:
+
+- **`pseudo_phi`**: every pseudo-legal move falls into one of two cases. In the first, it strictly lowers Φ = Σ(pawn: distance to promotion + 2; other man: 1) and resets the half-move clock; these are pawn moves and captures. In the second, it leaves Φ unchanged and adds one to the clock; these are piece moves and castling. The proof goes case by case through the generator, including en passant and the generalized castling geometry.
+- **`game_length_le`**: every game, meaning a sequence of legal moves each played from a position whose status is `ongoing`, starting from a fresh clock, lasts at most (N²(N+1)+1)·2L(N) plies. That is O(N⁴), and at most 57,700 plies for standard chess (`fide_game_length_le`).
+
+See [`docs/COMPLEXITY.md`](../docs/COMPLEXITY.md) for the complexity results these support.
