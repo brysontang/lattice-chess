@@ -197,3 +197,67 @@ test('Procedural SVG piece icons and Balance/Atlas charts render valid markup ac
     }
   }
 });
+
+test('Fifty-move rule is on by default and can be disabled (complexity variants)', () => {
+  const withRule = new ChessGame(8);
+  assert.equal(withRule.config.rules.fiftyMoveRule, true);
+  withRule.loadFEN('4k3/8/8/8/8/8/8/R3K3 w - - 100 80');
+  const s1 = withRule.getStatus();
+  assert.equal(s1.over, true);
+  assert.equal(s1.outcome, 'draw');
+
+  const noRule = new ChessGame(8, { fiftyMoveRule: false });
+  assert.equal(noRule.config.rules.fiftyMoveRule, false);
+  noRule.loadFEN('4k3/8/8/8/8/8/8/R3K3 w - - 100 80');
+  assert.equal(noRule.getStatus().over, false);
+  assert.equal(noRule.clone().config.rules.fiftyMoveRule, false);
+});
+
+test('Lean material model matches the engine: Φ drops exactly when the half-move clock resets', () => {
+  // Φ = Σ_pawns (distance to promotion + 2) + #officers, as in lean/Complexity.lean §2.
+  const phi = (game) => {
+    const N = game.N;
+    let total = 0;
+    for (let idx = 0; idx < N * N; idx++) {
+      const p = game.squares[idx];
+      if (!p) continue;
+      if (p.code === 'P') {
+        const y = Math.floor(idx / N);
+        total += (p.color === 'w' ? N - 1 - y : y) + 2;
+      } else {
+        total += 1;
+      }
+    }
+    return total;
+  };
+  let seed = 12345;
+  const rand = (n) => {
+    seed = (seed * 1103515245 + 12345) % 2147483648;
+    return seed % n;
+  };
+  let plies = 0;
+  let resets = 0;
+  for (const N of [5, 8, 9, 12]) {
+    for (let g = 0; g < 6; g++) {
+      const game = new ChessGame(N);
+      const bound = (N * N * (N + 1) + 1) * 2 * game.config.rules.fiftyMoveLimit;
+      for (let ply = 0; ply < 400; ply++) {
+        if (game.getStatus().over) break;
+        const legal = game.generateLegalMoves();
+        const before = phi(game);
+        game.playMove(legal[rand(legal.length)]);
+        const after = phi(game);
+        if (game.halfmoveClock === 0) {
+          assert.ok(after < before, `N=${N}: clock reset but Φ did not drop (${before} -> ${after})`);
+          resets++;
+        } else {
+          assert.equal(after, before, `N=${N}: reversible ply changed Φ`);
+        }
+        assert.ok(after <= N * N * (N + 1), `N=${N}: Φ exceeds N²(N+1)`);
+        assert.ok(game.history.length <= bound);
+        plies++;
+      }
+    }
+  }
+  assert.ok(plies > 1000 && resets > 100, `too few plies sampled (${plies}, ${resets} resets)`);
+});
