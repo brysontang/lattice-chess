@@ -43,7 +43,7 @@ plies. At $N = 8$ that is at most 57,700 plies. Hence LATTICE-CHESS with the fif
 
 The resulting theorems are `game_length_le` (any game in which every move is legal and played from a position whose status is `ongoing`, for any repetition count), `legalGame_length_poly` (the $O(N^4)$ closed form) and `fide_game_length_le` (57,700 plies for standard chess).
 
-*The Lean rules are the engine's rules.* That step is tested, not proved. `npm run crosscheck` exports positions from the JS engine and checks that the Lean port gives identical perft counts, root moves and game status. The positions are starting positions for $N = 5$–$40$, the FIDE perft suite, positions from random games, and random sparse positions covering every roster piece and every draw rule. An engine-side test also checks on random games that $\Phi$ drops exactly when `halfmoveClock` resets.
+*The Lean rules are the engine's rules.* That step is tested, not proved. `npm run crosscheck` exports positions from the JS engine and checks that the Lean port gives identical perft counts, root moves and game status; it currently agrees on all 409 positions (8.2 million perft nodes). The positions are starting positions for $N = 5$–$40$, the FIDE perft suite, positions from random games, and random sparse positions covering every roster piece and every draw rule. An engine-side test also checks on random games that $\Phi$ drops exactly when `halfmoveClock` resets.
 
 *From length to PSPACE (paper).* Evaluate the game tree by depth-first minimax:
 

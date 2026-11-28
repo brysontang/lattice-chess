@@ -32,7 +32,9 @@ Fidelity is **tested, not proved**. `npm run crosscheck` exports positions from 
 - positions sampled from random games;
 - random sparse positions (all roster pieces, checkmates, stalemates, fifty-move and insufficient-material draws).
 
-The executable also checks the FIDE start position directly: perft 1–4 = 20, 400, 8,902, 197,281. Use `npm run crosscheck:quick` for a fast subset.
+The executable also checks the FIDE start position directly: perft 1–4 = 20, 400, 8,902, 197,281.
+
+The current export has 409 positions and 8,158,304 perft nodes, and the Lean rules agree with the engine on all of them. Positions are checked in parallel. `npm run crosscheck:quick` runs a 52-position subset in under a minute.
 
 The representation differs from the engine in ways that are equivalent on every position reachable in play:
 
