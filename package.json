@@ -1,0 +1,12 @@
+{
+  "name": "lattice-chess-nxn",
+  "version": "1.0.0",
+  "description": "Generalized NxN Lattice Chess with scale-invariant piece geometry, balance analyzer, and adaptive AI",
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test test/engine.test.mjs",
+    "analyze": "node test/balance.mjs",
+    "prove": "lean lean/LatticeChess.lean"
+  }
+}

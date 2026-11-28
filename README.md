@@ -1,0 +1,60 @@
+# Lattice Chess $N \times N$
+
+A zero-dependency generalization of chess to arbitrary $N \times N$ boards ($N \ge 5$, both even and odd) that preserves **exact FIDE standard chess at $8 \times 8$**, extends piece movement cleanly through the **$D_4$ integer lattice**, keeps piece power **scale-invariant as $N \to \infty$**, and includes **mechanically verified Lean 4 proofs** of its core geometric and balance theorems.
+
+---
+
+## Highlights
+
+- **Exact $8 \times 8$ FIDE Compatibility** — Verified against standard Perft benchmarks (Start position depth 1–4 = `197,281`, Kiwipete depth 1–3 = `97,862`, En-Passant Pin Position 3 depth 1–4 = `43,238`, Promotion Position 4 depth 1–3 = `9,467`).
+- **Unified $D_4$ Lattice Piece Grammar** — Every non-pawn piece is generated from primitive coprime vectors $(a,b)$ under $D_4$ symmetry with step cap $k$, cleanly introducing **Archbishop**, **Nightrider**, **Camel**, **Chancellor**, **Zebra**, **Camelrider**, **Zebrarider**, **Giraffe**, and procedural higher coprime pieces for $N \ge 32$.
+- **Scale-Invariant Adaptive Leaper Scaling** — Scaling leaper hop caps as $k = \max(1, \lfloor N / (4b) \rfloor)$ keeps Knight/Rook mobility and board transit speed $O(1)$ across all $N$, preventing the $>50\%$ decay of classic unscaled Knights on large boards.
+- **Zero Move-0 Opening Snipes & 100% Move-0 Pawn Defense** — Oblique riders ($b \ge 2$) are capped at Chebyshev span $N - 3$ (unrestricted from the center for $N \ge 6$, zero Move-0 threats for all $N \ge 5$), and odd-$N$ rosters use parity-preserving wing pairing to maintain exact Light/Dark color-complex balance.
+- **Mechanically Verified Lean 4 Proofs** — 34 sorry-free theorems in [`lean/LatticeChess.lean`](./lean/LatticeChess.lean) (Lean 4 core, zero external dependencies) proving $D_4$ symmetry, color-bound unreachability, odd/even mirror parity, Move-0 safety, central unboundedness, leaper collapse vs. two-sided uniform scale invariance for all $N \ge 8$, pawn midline meeting, and castling bounds.
+- **Interactive Web App + Adaptive AI + Balance Lab** — Play any $N \times N$ (`5×5` to `28×28+`) against an adaptive alpha-beta AI or in AI-vs-AI watch mode, inspect live SVG movement vectors, explore scaling curves in the **Balance Lab**, and visualize $D_4$ rays & BFS transit heatmaps in the **Piece Atlas**.
+
+---
+
+## Quick Start
+
+```bash
+# Launch the interactive web app (http://127.0.0.1:4821)
+npm start
+
+# Run FIDE 8x8 Perft + N=5..32 invariant tests + UI smoke tests
+npm test
+
+# Print 8x8 calibration, N=5..24 rosters, and scale-invariance ratios
+npm run analyze
+
+# Verify all Lean 4 formal proofs (requires Lean 4)
+npm run prove
+```
+
+---
+
+## Project Structure
+
+```text
+├── DESIGN.md                 # Full mathematical specification & scaling proofs
+├── lean/
+│   └── LatticeChess.lean     # Mechanically verified Lean 4 proofs (34 theorems, 0 sorry)
+├── src/
+│   ├── engine/
+│   │   ├── geometry.js       # D4 symmetry orbits, adaptive hop scaling, piece definitions
+│   │   ├── setup.js          # Algorithmic NxN roster generator & color-parity / pawn-defense solver
+│   │   ├── board.js          # NxN rules engine (make/unmake, Zobrist, castling, multi-sq EP, SAN, FEN)
+│   │   └── ai.js             # Adaptive alpha-beta AI with procedural NxN piece-square tables
+│   ├── analysis/
+│   │   └── balance.js        # First-principles mobility, occupancy, BFS transit, and invariant auditor
+│   └── ui/
+│       ├── icons.js          # Procedural sculptural SVG piece icons
+│       ├── charts.js         # Zero-dependency SVG scaling curves & geometry studio visuals
+│       └── app.js            # Interactive Play Board, Balance Lab, and Piece Atlas UI
+├── test/
+│   ├── engine.test.mjs       # FIDE Perft & N=5..32 invariant test suite
+│   └── balance.mjs           # CLI balance benchmark script
+├── index.html
+├── styles.css
+└── server.mjs                # Zero-dependency local static server
+```

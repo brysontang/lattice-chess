@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Lattice Chess N×N — Generalized Geometry & Balance Lab</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="app">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">❖</div>
+        <div>
+          <h1>Lattice Chess <span class="accent">N×N</span></h1>
+          <p class="brand-sub">Scale-invariant D₄ lattice generalization of chess</p>
+        </div>
+      </div>
+
+      <nav class="tab-nav" role="tablist">
+        <button class="tab-btn active" data-tab="play" role="tab" aria-selected="true">Play Board</button>
+        <button class="tab-btn" data-tab="balance" role="tab" aria-selected="false">Balance Lab</button>
+        <button class="tab-btn" data-tab="atlas" role="tab" aria-selected="false">Piece Atlas</button>
+      </nav>
+
+      <div class="global-controls">
+        <div class="size-control">
+          <label for="size-slider">Board <strong id="size-readout">8×8</strong></label>
+          <input id="size-slider" type="range" min="5" max="28" value="8" />
+        </div>
+        <label class="toggle-pill" title="Scale leaper hop limits as k = max(1, floor(N / 4b)) to preserve Knight/Rook mobility ratio across N">
+          <input id="adaptive-toggle" type="checkbox" checked />
+          <span>Adaptive Scaling</span>
+        </label>
+      </div>
+    </header>
+
+    <div class="preset-ribbon">
+      <span class="ribbon-label">Presets:</span>
+      <div class="preset-group" id="preset-buttons">
+        <button class="preset-btn" data-n="5">5×5 Mini</button>
+        <button class="preset-btn" data-n="6">6×6 Compact</button>
+        <button class="preset-btn" data-n="7">7×7 Odd</button>
+        <button class="preset-btn active" data-n="8">8×8 FIDE</button>
+        <button class="preset-btn" data-n="9">9×9 Odd</button>
+        <button class="preset-btn" data-n="10">10×10 Janus</button>
+        <button class="preset-btn" data-n="12">12×12 Rider</button>
+        <button class="preset-btn" data-n="14">14×14 Camel</button>
+        <button class="preset-btn" data-n="16">16×16 Grand</button>
+        <button class="preset-btn" data-n="20">20×20 Epic</button>
+        <button class="preset-btn" data-n="24">24×24 Titan</button>
+      </div>
+      <div class="rules-pill-strip" id="rules-pills"></div>
+    </div>
+
+    <main class="main-shell">
+      <!-- TAB 1: PLAY BOARD -->
+      <section id="view-play" class="tab-view active">
+        <div class="play-layout">
+          <div class="board-stage">
+            <div class="board-status-bar">
+              <div class="turn-indicator" id="turn-indicator">
+                <span class="turn-swatch white"></span>
+                <span id="status-text">White to move</span>
+              </div>
+              <div class="material-pill" id="material-readout">Material: Even</div>
+              <div class="board-stage-actions">
+                <label class="mini-check" title="Draw geometric movement rays and jump arcs when selecting a piece">
+                  <input id="vector-overlay-toggle" type="checkbox" checked />
+                  <span>Move Geometry</span>
+                </label>
+                <select id="theme-select" class="mini-select" aria-label="Board palette">
+                  <option value="walnut">Walnut</option>
+                  <option value="slate">Obsidian Slate</option>
+                  <option value="sage">Studio Sage</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="board-frame" id="board-frame">
+              <div class="board-grid-wrapper" id="board-grid-wrapper">
+                <div class="chess-board theme-walnut" id="chess-board" role="grid"></div>
+                <svg class="board-vector-svg" id="board-vector-svg" viewBox="0 0 100 100" preserveAspectRatio="none"></svg>
+              </div>
+            </div>
+          </div>
+
+          <aside class="play-sidebar">
+            <div class="panel-card">
+              <div class="card-header">
+                <h2>Match Controls</h2>
+                <div class="btn-row">
+                  <button id="btn-new" class="btn btn-primary">New</button>
+                  <button id="btn-undo" class="btn">Undo</button>
+                  <button id="btn-flip" class="btn">Flip</button>
+                </div>
+              </div>
+              <div class="control-grid">
+                <label class="field">
+                  <span>Mode</span>
+                  <select id="mode-select">
+                    <option value="ai-b" selected>Human (White) vs AI</option>
+                    <option value="ai-w">Human (Black) vs AI</option>
+                    <option value="pvp">Local 2-Player</option>
+                    <option value="aivai">AI vs AI (Watch)</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span>AI Strength</span>
+                  <select id="strength-select">
+                    <option value="casual">Casual</option>
+                    <option value="club" selected>Club</option>
+                    <option value="strong">Strong</option>
+                  </select>
+                </label>
+              </div>
+              <div id="aivai-bar" class="aivai-bar hidden">
+                <button id="btn-aivai-toggle" class="btn btn-accent">Pause Match</button>
+                <span class="hint-text" id="ai-telemetry">Ready</span>
+              </div>
+            </div>
+
+            <div class="panel-card inspector-card" id="piece-inspector">
+              <div class="card-header">
+                <h2>Piece Geometry</h2>
+                <button id="btn-open-atlas" class="link-btn">Open in Atlas →</button>
+              </div>
+              <div id="inspector-body" class="inspector-body"></div>
+            </div>
+
+            <div class="panel-card moves-card">
+              <div class="card-header">
+                <h2>Move List</h2>
+                <span class="muted-mono" id="move-count-label">0 plies</span>
+              </div>
+              <div class="captured-row" id="captured-row"></div>
+              <div class="move-list" id="move-list"></div>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- TAB 2: BALANCE LAB -->
+      <section id="view-balance" class="tab-view">
+        <div class="balance-layout">
+          <div class="invariants-grid" id="invariants-grid"></div>
+
+          <div class="panel-card chart-card">
+            <div class="card-header">
+              <div>
+                <h2>Scale-Invariance Curves <span class="muted-mono">(N = 5 → 24)</span></h2>
+                <p class="card-sub">Adaptive k-hop scaling keeps Knight/Rook balance constant as N grows, while unscaled Knights (dashed red) decay by &gt;50%.</p>
+              </div>
+              <div class="segmented" id="chart-metric-group">
+                <button class="seg-btn active" data-metric="relativeToRook">Value / Rook</button>
+                <button class="seg-btn" data-metric="value">Pawn Value</button>
+                <button class="seg-btn" data-metric="meanTransit">Transit Moves</button>
+              </div>
+            </div>
+            <div id="scaling-chart-container" class="chart-container"></div>
+          </div>
+
+          <div class="balance-lower-grid">
+            <div class="panel-card">
+              <div class="card-header">
+                <h2>Computed Piece Values <span class="muted-mono" id="table-n-badge">8×8</span></h2>
+                <span class="hint-text">First-principles mobility + occupancy + BFS transit</span>
+              </div>
+              <div class="table-wrap" id="piece-values-table"></div>
+            </div>
+
+            <div class="panel-card">
+              <div class="card-header">
+                <h2>Opening Structure Audit</h2>
+                <span class="hint-text">Move-0 rank-1 pawn defense &amp; power tiers</span>
+              </div>
+              <div class="audit-subsection">
+                <h3>Back-Rank Roster &amp; Rank-1 Pawn Defenders</h3>
+                <div id="pawn-defense-container"></div>
+              </div>
+              <div class="audit-subsection">
+                <h3>Army Power-Tier Distribution</h3>
+                <div id="tier-bar-container"></div>
+              </div>
+              <div class="audit-subsection">
+                <h3>Color-Complex Parity (Light vs Dark)</h3>
+                <div id="parity-details-container"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: PIECE ATLAS -->
+      <section id="view-atlas" class="tab-view">
+        <div class="atlas-layout">
+          <aside class="panel-card atlas-roster-panel">
+            <div class="card-header">
+              <h2>Lattice Pieces</h2>
+              <label class="mini-check">
+                <input id="atlas-show-all" type="checkbox" />
+                <span>Full Atlas</span>
+              </label>
+            </div>
+            <div class="atlas-list" id="atlas-piece-list"></div>
+          </aside>
+
+          <div class="panel-card atlas-studio-panel">
+            <div class="card-header">
+              <div id="atlas-header-info"></div>
+              <div class="segmented" id="atlas-mode-group">
+                <button class="seg-btn active" data-geomode="vectors">D₄ Move Vectors</button>
+                <button class="seg-btn" data-geomode="heatmap">BFS Transit Heatmap</button>
+              </div>
+            </div>
+            <div class="atlas-studio-grid">
+              <div class="atlas-board-col">
+                <div id="atlas-board-container"></div>
+                <p class="hint-text center-hint">Click any square on the board to reposition the piece and inspect its exact lattice reach or shortest-path hops.</p>
+              </div>
+              <div class="atlas-metrics-col" id="atlas-metrics-panel"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Promotion Picker Modal -->
+    <div id="promo-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Choose promotion piece">
+      <div class="modal-card">
+        <h3>Promote Pawn</h3>
+        <p class="hint-text">Choose any piece from this board's geometric roster:</p>
+        <div id="promo-options" class="promo-options"></div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./src/ui/app.js"></script>
+</body>
+</html>

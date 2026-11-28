@@ -1,0 +1,199 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import { ChessGame } from '../src/engine/board.js';
+import { auditBoardBalance, evaluatePieceValue, computeScalingSweep } from '../src/analysis/balance.js';
+import { AdaptiveAI } from '../src/engine/ai.js';
+import { renderPieceSVG } from '../src/ui/icons.js';
+import { renderScalingChartSVG, renderPawnDefenseStrip, renderGeometryBoardHTML } from '../src/ui/charts.js';
+
+test('8x8 Exact FIDE Standard Chess Perft (Starting Position, depth 1..4)', () => {
+  const game = new ChessGame(8);
+  assert.deepEqual(game.config.backRank, ['R', 'N', 'B', 'Q', 'K', 'B', 'N', 'R']);
+  assert.equal(game.config.rules.pawnInitialPush, 2);
+  assert.equal(game.config.rules.castleDistance, 2);
+  assert.deepEqual(game.config.promotionChoices, ['Q', 'R', 'B', 'N']);
+
+  assert.equal(game.perft(1), 20);
+  assert.equal(game.perft(2), 400);
+  assert.equal(game.perft(3), 8902);
+  assert.equal(game.perft(4), 197281);
+});
+
+test('8x8 Exact FIDE Perft: Kiwipete (complex castling, en passant, promotions, pins)', () => {
+  const game = new ChessGame(8);
+  game.loadFEN('r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1');
+  assert.equal(game.perft(1), 48);
+  assert.equal(game.perft(2), 2039);
+  assert.equal(game.perft(3), 97862);
+});
+
+test('8x8 Exact FIDE Perft: Position 3 (horizontal en-passant pin & endgame)', () => {
+  const game = new ChessGame(8);
+  game.loadFEN('8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1');
+  assert.equal(game.perft(1), 14);
+  assert.equal(game.perft(2), 191);
+  assert.equal(game.perft(3), 2812);
+  assert.equal(game.perft(4), 43238);
+});
+
+test('8x8 Exact FIDE Perft: Position 4 (promotions & castling rights removal)', () => {
+  const game = new ChessGame(8);
+  game.loadFEN('r3k2r/Pppp1ppp/1b3nbN/nP6/BBP1P3/q4N2/Pp1P2PP/R2Q1RK1 w kq - 0 1');
+  assert.equal(game.perft(1), 6);
+  assert.equal(game.perft(2), 264);
+  assert.equal(game.perft(3), 9467);
+});
+
+test('All Balance Invariants Hold Across EVERY Board Size N = 5..32 (Adaptive & Classic)', () => {
+  for (const adaptiveScaling of [true, false]) {
+    for (let N = 5; N <= 32; N++) {
+      const audit = auditBoardBalance(N, { adaptiveScaling });
+      assert.equal(
+        audit.invariants.zeroMove0Threats,
+        true,
+        `N=${N} (adaptive=${adaptiveScaling}) had Move-0 threats: ${JSON.stringify(audit.invariants.move0Threats)}`
+      );
+      assert.equal(
+        audit.invariants.allPawnsDefended,
+        true,
+        `N=${N} (adaptive=${adaptiveScaling}) had undefended pawns: ${JSON.stringify(audit.invariants.undefendedPawns)} on ${audit.backRank.join(' ')}`
+      );
+      assert.equal(
+        audit.invariants.strictColorParity,
+        true,
+        `N=${N} (adaptive=${adaptiveScaling}) failed strict color parity: ${JSON.stringify(audit.invariants.colorParityDetails)}`
+      );
+      assert.equal(audit.invariants.initialChecks, false, `N=${N} started in check`);
+      assert.ok(audit.armyStats.openingLegalMoves >= N, `N=${N} should have plentiful opening legal moves`);
+    }
+  }
+});
+
+test('Multi-square Pawn Push & Generalized En Passant on 12x12', () => {
+  const game = new ChessGame(12);
+  assert.equal(game.config.rules.pawnInitialPush, 4); // (12 - 4) / 2 = 4
+
+  // Place a Black pawn on file 5, rank 4 (adjacent to White file 4 push from rank 1 -> rank 5)
+  const N = 12;
+  game.squares[4 * N + 5] = game.getPieceObj('b', 'P');
+  game.hash = game._computeHash();
+
+  // White pushes pawn at (4, 1) four squares to (4, 5)
+  const whiteMoves = game.generateLegalMoves(1 * N + 4);
+  const quadPush = whiteMoves.find(m => m.to === 5 * N + 4);
+  assert.ok(quadPush, 'White pawn should be able to push 4 squares on 12x12');
+  assert.deepEqual(quadPush.epTrail.targetRanks, [2, 3, 4]);
+
+  game.playMove(quadPush);
+
+  // Black pawn at (5, 4) should be able to capture en passant onto (4, 3)!
+  const blackMoves = game.generateLegalMoves(4 * N + 5);
+  const epCap = blackMoves.find(m => m.isEnPassant && m.to === 3 * N + 4);
+  assert.ok(epCap, 'Black pawn should capture en passant onto skipped rank 3');
+  assert.equal(epCap.epCapturedIdx, 5 * N + 4);
+
+  const hashBefore = game.hash;
+  game.playMove(epCap);
+  assert.equal(game.squares[5 * N + 4], null, 'White pawn captured en passant must be removed');
+  assert.equal(game.squares[3 * N + 4].code, 'P');
+  assert.equal(game.squares[3 * N + 4].color, 'b');
+
+  // Verify exact undo restoration
+  game.undoMove();
+  assert.equal(game.hash, hashBefore, 'Zobrist hash must match exactly after undo');
+  assert.equal(game.squares[5 * N + 4].color, 'w');
+  assert.equal(game.squares[3 * N + 4], null);
+});
+
+test('Generalized Castling works symmetrically on 10x10 and 16x16', () => {
+  for (const N of [10, 16]) {
+    const game = new ChessGame(N);
+    const kf = game.config.kingFile;
+    const d = game.config.rules.castleDistance;
+
+    // Clear all pieces between King and both corner Rooks on White rank 0
+    for (let x = 1; x < N - 1; x++) {
+      if (x !== kf) game.squares[x] = null;
+    }
+    game.hash = game._computeHash();
+
+    const kingMoves = game.generateLegalMoves(kf);
+    const castleRight = kingMoves.find(m => m.isCastle === 'right');
+    const castleLeft = kingMoves.find(m => m.isCastle === 'left');
+    assert.ok(castleRight, `N=${N} should allow kingside castling`);
+    assert.ok(castleLeft, `N=${N} should allow queenside castling`);
+    assert.equal(castleRight.to, kf + d);
+    assert.equal(castleRight.rookTo, kf + d - 1);
+    assert.equal(castleLeft.to, kf - d);
+    assert.equal(castleLeft.rookTo, kf - d + 1);
+
+    // Execute and verify undo
+    const h0 = game.hash;
+    game.playMove(castleRight);
+    assert.equal(game.squares[kf + d].code, 'K');
+    assert.equal(game.squares[kf + d - 1].code, 'R');
+    assert.equal(game.castling.w.right, false);
+    assert.equal(game.castling.w.left, false);
+    game.undoMove();
+    assert.equal(game.hash, h0);
+    assert.equal(game.squares[kf].code, 'K');
+    assert.equal(game.squares[N - 1].code, 'R');
+  }
+});
+
+test('Scale-Invariant Knight/Rook Ratio under Adaptive Scaling vs Decay under Classic', () => {
+  const n8 = evaluatePieceValue('N', 8, { adaptiveScaling: true }).value;
+  const r8 = evaluatePieceValue('R', 8, { adaptiveScaling: true }).value;
+  const ratio8 = n8 / r8;
+
+  const n16Adapt = evaluatePieceValue('N', 16, { adaptiveScaling: true }).value;
+  const r16 = evaluatePieceValue('R', 16, { adaptiveScaling: true }).value;
+  const ratio16Adapt = n16Adapt / r16;
+
+  const n16Classic = evaluatePieceValue('N', 16, { adaptiveScaling: false }).value;
+  const ratio16Classic = n16Classic / r16;
+
+  // Adaptive scaling keeps Knight/Rook ratio much closer to 8x8 than unscaled Knight
+  assert.ok(
+    Math.abs(ratio16Adapt - ratio8) < Math.abs(ratio16Classic - ratio8),
+    `Adaptive ratio (${ratio16Adapt.toFixed(3)}) should preserve 8x8 ratio (${ratio8.toFixed(3)}) far better than classic (${ratio16Classic.toFixed(3)})`
+  );
+});
+
+test('Adaptive AI produces legal moves cleanly on 5x5, 8x8, 10x10, 13x13, and 16x16', () => {
+  for (const N of [5, 8, 10, 13, 16]) {
+    const game = new ChessGame(N);
+    const ai = new AdaptiveAI(game.config);
+    const res = ai.chooseMove(game, 'casual');
+    assert.ok(res && res.move, `AI should return a valid move for N=${N}`);
+    const san = game.playMove(res.move);
+    assert.ok(san.length >= 2, `SAN should be non-empty for N=${N}`);
+  }
+});
+
+test('Procedural SVG piece icons and Balance/Atlas charts render valid markup across N=5..32', () => {
+  const adapt = computeScalingSweep([5, 8, 12, 16, 24], true);
+  const classic = computeScalingSweep([5, 8, 12, 16, 24], false);
+  for (const metric of ['relativeToRook', 'value', 'meanTransit']) {
+    const svg = renderScalingChartSVG(adapt, classic, metric, 16);
+    assert.ok(svg.includes('<svg') && svg.includes('</svg>'), `Scaling chart SVG invalid for ${metric}`);
+  }
+
+  for (const N of [5, 8, 9, 12, 16, 24, 32]) {
+    const audit = auditBoardBalance(N, { adaptiveScaling: true });
+    const strip = renderPawnDefenseStrip(audit);
+    assert.ok(strip.includes('pawn-def-strip'));
+
+    const game = new ChessGame(N, { adaptiveScaling: true });
+    for (const [code, def] of game.config.pieceCatalog.entries()) {
+      for (const color of ['w', 'b']) {
+        const icon = renderPieceSVG(code, color, def);
+        assert.ok(icon.startsWith('<svg') && icon.endsWith('</svg>'), `Invalid icon for ${color}:${code} at N=${N}`);
+      }
+      const vecHtml = renderGeometryBoardHTML(def, N, 3, 3, 'vectors');
+      const heatHtml = renderGeometryBoardHTML(def, N, 3, 3, 'heatmap');
+      assert.ok(vecHtml.includes('geo-board') && heatHtml.includes('geo-board'));
+    }
+  }
+});
