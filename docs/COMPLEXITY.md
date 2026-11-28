@@ -5,15 +5,14 @@ This note asks how hard it is to decide who wins a lattice-chess position as the
 | Variant | Engine option | Upper bound | Lower bound | Status |
 |---|---|---|---|---|
 | **With** the fifty-move rule (default) | `fiftyMoveRule: true` | **PSPACE** | PSPACE-hard expected | upper bound proved (game-length bound in Lean, for the Lean port of the rules); hardness open |
-| **Without** the fifty-move rule | `fiftyMoveRule: false` | **EXPTIME** | **EXPTIME-hard** | upper bound proved (key lemma in Lean); hardness by adapting Fraenkel–Lichtenstein, with the proof obligations listed in §4 |
+| **Without** the fifty-move rule | `fiftyMoveRule: false` | **EXPTIME** | **EXPTIME-hard** | upper bound proved (key lemma in Lean); hardness by transferring Fraenkel–Lichtenstein's construction (paper proof, §4) |
 
 Unless PSPACE = EXPTIME (open, and widely believed false), the default game is therefore **not** EXPTIME-complete. The fifty-move rule changes the game's complexity class, not just its pacing.
 
 What each label means:
 
 - **Lean**: kernel-checked in [`lean/LatticeChess/`](../lean/LatticeChess/). It needs only Lean's standard axioms and has no `sorry`.
-- **Paper**: a complete argument written here that is not machine-checked.
-- **Sketch**: the argument structure plus explicit obligations that still have to be verified.
+- **Paper**: a complete argument written here (or, for Theorem C, a published proof plus the transfer argument written here) that is not machine-checked.
 
 ---
 
@@ -71,25 +70,35 @@ Total space: $O(N^6 \log N)$ bits. $\square$
 
 ## 4. Without the fifty-move rule: EXPTIME-hardness
 
-**Theorem C (sketch).** With `fiftyMoveRule: false`, LATTICE-CHESS is **EXPTIME-hard**, and so EXPTIME-complete by Theorem B.
+**Theorem C (paper proof, transferring Fraenkel–Lichtenstein).** With `fiftyMoveRule: false`, LATTICE-CHESS is **EXPTIME-hard**, and so EXPTIME-complete by Theorem B.
 
-*Why the classical proof applies.* Fraenkel & Lichtenstein (1981) proved generalized $n\times n$ chess EXPTIME-complete. They reduce from one of Stockmeyer–Chandra's EXPTIME-complete Boolean games, building positions from kings, queens, rooks, bishops and pawns. In lattice chess, these five pieces:
+Because P ≠ EXPTIME (the time hierarchy theorem), this lower bound is **unconditional**. Some positions cannot be solved by any algorithm in polynomial time; F–L give a bound of the form $c^{|\pi|^d}$ for constants $c > 1$, $d > 0$. Difficulty provably grows exponentially with the board. Two limits apply: this is about **arbitrary** positions (as in F–L, not positions reachable from the opening), and it is a worst-case statement, not a statement about typical play.
 
-- are in the roster for **every** $N \ge 5$ (`generateBackRank`: rooks on the corners, Q and K in the centre, B in every wing from $N = 5$ on);
-- move **exactly as in FIDE chess**. Q, R and B are unbounded sliders (`makeAtom(·,·,Infinity)` in `geometry.js`). The Chebyshev reach cap and the adaptive hop scaling only apply to oblique riders and leapers ($b \ge 2$).
+### What Fraenkel and Lichtenstein construct
 
-So the only differences are rule-level ones. Each must be checked against the F–L construction:
+They reduce from Stockmeyer and Chandra's EXPTIME-complete game $G_3$. In $G_3$, two players take turns flipping one Boolean variable each, and a player loses when their 12-DNF formula (W-LOSE or B-LOSE) becomes true. Every $G_3$ instance becomes a chess position in which White wins if and only if White wins $G_3$.
 
-| Obligation | Why it matters | Suggested fix |
-|---|---|---|
-| Pawns on their start rank | Lattice pawns push up to $s(N) = \lfloor (N-4)/2 \rfloor$ squares from the start rank, which also creates multi-square en passant | Embed the construction so no pawn stands on its own start rank (shift it, or pad with fully blocked pawn walls), and check the padding gives sliders no escape lanes |
-| Promotion | Promotion offers the whole roster (e.g. Amazon, Chancellor), not just Q/R/B/N | Verify the F–L gadgets never allow a promotion, or that any promotion they allow is already decisive |
-| Castling | Castling distance is $d(N)$, not 2 | Give the constructed positions no castling rights |
-| Threefold repetition | The engine draws automatically | Harmless by the argument in Theorem B (from an empty history, the value is unchanged) |
-| Insufficient material, stalemate | Same as FIDE | Same as in F–L |
-| Board size | F–L positions on $n\times n$ have polynomially many men | The reduction stays polynomial-time |
+- **Pieces.** One king per side, plus queens, rooks, bishops and pawns. No knights.
+- **Variables.** Each variable gets one rook, whose square on its rook channel encodes the variable's value, and two queens. Every other piece is locked in place in "shields" of pawns and bishops.
+- **Gadgets.** Boolean controllers, one-way switches, channel crossings, altars, delay lines, clock channels, and coup-de-grâce channels that lead the winning queens to the enemy king.
+- **Timing.** Every channel segment has length at least $U = 2(k(t+1)+2)$ and every shield has thickness at least $U$. Here $k \le 12$ is the largest clause size and $t = 8$. Once a race to the enemy king starts, the winner mates within $k(t+1)+2 = U/2$ moves, and their Section 4 shows that every move outside the simulation (an "illegal" move) lets the opponent win.
+- **Size.** The board side is $n = O(p+q)$, polynomial in the formula size.
 
-Discharging these obligations needs a careful re-reading of the F–L gadgets. It is the next step toward turning Theorem C from a sketch into a proof.
+### Why it carries over to lattice chess
+
+1. **Same pieces, same moves.** K, Q, R, B and P are in the roster for every $N \ge 5$, and they move exactly as in FIDE chess. Q, R and B are unbounded sliders; the reach caps and hop scaling apply only to atoms with $b \ge 2$. The constructed positions contain no lattice-specific pieces, so lattice geometry never enters.
+2. **Long first push and multi-square en passant.** The only pawns that can move in F–L's construction are the switch pawns (their Fig. 4) and, in each Boolean controller, two black pawns and one white pawn (their Sections 4.I and 4.D). Each moves one square, inside the construction; every other pawn is blocked. Embed the construction with a margin, so that none of these pawns stands on its own start rank (rank 1 for White, $N-2$ for Black) and every pawn that does stand on a start rank is blocked in front. Then no pawn can ever push more than one square, and no en-passant trail ever arises. The margin should be filled with F–L's locked shield texture rather than empty squares, so that any wall the construction takes from the board edge stays a wall. FIDE's two-square push needs the same embedding, which F–L do not discuss.
+3. **Promotion to the larger roster.** A pawn moves one square per move, and to promote it would have to cross at least $U$ rows of shield and margin. Every pawn move is either a one-square switch move or a deviation, and after a deviation F–L's winning line takes at most about $U/2$ more moves. So no line that matters contains a promotion, and pieces such as the Amazon or long-range leapers never appear. (FIDE's promotion to a knight raises the same issue, and the same thickness argument covers it.)
+4. **Castling.** The constructed positions have no castling rights, so the generalized castling distance never matters.
+5. **Threefold repetition.** The engine draws automatically on the third occurrence. From an empty history this does not change who wins (Theorem B, `StrictDecr.nodup`), and F–L's winning lines make progress on every move.
+6. **Fifty-move rule.** Off, by assumption. With it on, the $G_3$ phase can run exponentially long with no pawn move or capture, so the reduction fails. It has to fail: that variant is in PSPACE.
+7. **Other draw rules.** Insufficient material cannot trigger, because pawns stay on the board. Stalemate and check are as in FIDE.
+
+### How solid this is
+
+F–L verify their gadgets informally, with figures and a case analysis of deviations. Theorem C is as reliable as their published proof (the standard citation for EXPTIME-completeness of chess) plus the transfer argument above. It is **not** machine-checked.
+
+A realistic first formal step: build the gadgets as concrete positions with `LatticeChess.Rules`, then check local claims by computation for fixed parameters. Examples: the shields are locked, the switch is one-way, and a given race is a forced mate in exactly the number of moves F–L state.
 
 ## 5. What a full formalization would need
 
