@@ -90,7 +90,7 @@ All core geometric, parity, opening-safety, and asymptotic scale-invariance theo
 
 **Executable rules in Lean** ([lean/LatticeChess/Rules.lean](./lean/LatticeChess/Rules.lean)): the complete rules (move generation, check, castling, generalized en passant, promotion, game status) are ported to Lean and cross-checked against this engine with `npm run crosscheck`. See [lean/README.md](./lean/README.md).
 
-**Computational complexity** ([docs/COMPLEXITY.md](./docs/COMPLEXITY.md), proofs in [lean/LatticeChess/GameLength.lean](./lean/LatticeChess/GameLength.lean)): with the scaled fifty-move rule every game under those rules lasts $O(N^4)$ plies (`game_length_le`), so deciding the winner is in PSPACE; with `fiftyMoveRule: false` the game is EXPTIME-complete, by transferring Fraenkel–Lichtenstein's construction (paper proof).
+**Computational complexity** ([docs/COMPLEXITY.md](./docs/COMPLEXITY.md), proofs in [lean/LatticeChess/GameLength.lean](./lean/LatticeChess/GameLength.lean)): with the scaled fifty-move rule every game under those rules lasts $O(N^4)$ plies (`game_length_le`), and deciding the winner is PSPACE-complete; with `fiftyMoveRule: false` it is EXPTIME-complete. The hardness halves are paper proofs that transfer Fraenkel–Lichtenstein's construction.
 
 Run the verification suite:
 

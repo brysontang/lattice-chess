@@ -4,15 +4,17 @@ This note asks how hard it is to decide who wins a lattice-chess position as the
 
 | Variant | Engine option | Upper bound | Lower bound | Status |
 |---|---|---|---|---|
-| **With** the fifty-move rule (default) | `fiftyMoveRule: true` | **PSPACE** | PSPACE-hard expected | upper bound proved (game-length bound in Lean, for the Lean port of the rules); hardness open |
-| **Without** the fifty-move rule | `fiftyMoveRule: false` | **EXPTIME** | **EXPTIME-hard** | upper bound proved (key lemma in Lean); hardness by transferring Fraenkel–Lichtenstein's construction (paper proof, §4) |
+| **With** the fifty-move rule (default) | `fiftyMoveRule: true` | **PSPACE** | **PSPACE-hard** | **PSPACE-complete.** Upper bound: game-length bound in Lean, for the Lean port of the rules (§2). Hardness: paper proof, with the fifty-move step in Lean (§5) |
+| **Without** the fifty-move rule | `fiftyMoveRule: false` | **EXPTIME** | **EXPTIME-hard** | **EXPTIME-complete.** Upper bound: key lemma in Lean (§3). Hardness: transferring Fraenkel–Lichtenstein's construction (paper proof, §4) |
 
 Unless PSPACE = EXPTIME (open, and widely believed false), the default game is therefore **not** EXPTIME-complete. The fifty-move rule changes the game's complexity class, not just its pacing.
+
+Both classifications are tight, and they match generalized chess rule for rule: EXPTIME-complete with no move limit, as Fraenkel and Lichtenstein proved for chess, and PSPACE-complete with the scaled fifty-move rule, the most any game with a polynomial move limit can be.
 
 What each label means:
 
 - **Lean**: kernel-checked in [`lean/LatticeChess/`](../lean/LatticeChess/). It needs only Lean's standard axioms and has no `sorry`.
-- **Paper**: a complete argument written here (or, for Theorem C, a published proof plus the transfer argument written here) that is not machine-checked.
+- **Paper**: a complete argument written here (or, for Theorems C and D, a published proof plus the transfer argument written here) that is not machine-checked.
 
 ---
 
@@ -53,7 +55,7 @@ The resulting theorems are `game_length_le` (any game in which every move is leg
 
 Total space: $O(N^6 \log N)$ bits. $\square$
 
-**Hardness (open).** PSPACE-hardness is the natural conjecture. Storer (1983) studies $N\times N$ chess with polynomially bounded game length. Transferring a PSPACE-hardness reduction here needs gadgets that make an irreversible move at least once every $2L(N) = \Theta(N)$ plies. Sliders cross the board in one move, which makes that plausible, but it has not been checked.
+**Hardness.** The default game is also PSPACE-hard (Theorem D, §5), so it is PSPACE-complete.
 
 ## 3. Without the fifty-move rule: EXPTIME membership
 
@@ -114,13 +116,83 @@ These are fixed-size instances. F–L's argument needs the same facts for every 
 
 **Next: the one-way switch.** A queen's reachability on a fixed board is symmetric: any slide that goes one way also goes back. So a one-way switch cannot come from geometry alone. It needs a reply from White that only becomes available depending on the direction the queen came from. F–L use a pawn that can step forward only after the queen has captured the pawn in front of it, and that step opens a line of bishops covering the backward route. Their black queens travel through White's walls along corridors lined with black pawns, so that white pawns cannot attack them.
 
-## 5. What a full formalization would need
+## 5. With the fifty-move rule: PSPACE-hardness
 
-Done so far: the rules of lattice chess as Lean definitions (`Rules.lean`, tested against the engine), the combinatorial cores of both upper bounds (game length for the actual rules, repetition-freeness), and the first hardness gadget (the queen race, checked on fixed-size boards). A complete machine-checked result would additionally need:
+**Theorem D (paper proof; the fifty-move step in Lean).** With the default fifty-move rule, LATTICE-CHESS is **PSPACE-hard**, and so PSPACE-complete by Theorem A.
+
+F–L's construction alone does not give this. Their source game $G_3$ lets players flip variables forever, so its plays can be exponentially long, while under the fifty-move rule any long stretch without a pawn move or capture is a draw. The proof first restricts to short $G_3$ instances, then makes the board so large that the fifty-move limit is never reached.
+
+### Step 1: QBF as a short $G_3$ game
+
+Start from a quantified Boolean formula $\exists x_0 \forall y_0 \cdots \exists x_{n-1} \forall y_{n-1}\, \varphi$ with $n \ge 1$ and $\varphi$ in CNF with at most 3 literals per clause. Deciding such formulas (TQBF) is PSPACE-complete.
+
+**Variables.** All start false. White may flip $a_i$ ("$x_i$ true"), $b_i$ ("$x_i$ false") for $i < n$, and an end marker $z$. Black may flip $c_i$ ("$y_i$ true") and $d_i$ ("$y_i$ false").
+
+**W-LOSE** (White loses if it is true after White's move) has these terms, for every $i$ where they make sense:
+
+| Term | White loses because it… |
+|---|---|
+| $a_i \wedge b_i$ | set $x_i$ both ways |
+| $a_{i+1} \wedge \neg a_i \wedge \neg b_i$, $\ b_{i+1} \wedge \neg a_i \wedge \neg b_i$ | set $x_{i+1}$ before $x_i$ |
+| $c_i \wedge \neg a_i \wedge \neg b_i$, $\ d_i \wedge \neg a_i \wedge \neg b_i$ | unset $x_i$ after Black set $y_i$ |
+| $z \wedge \neg c_{n-1} \wedge \neg d_{n-1}$ | ended before Black's last choice |
+| $z \wedge$ (every literal of $C$ is false), for each clause $C$ of $\varphi$ | ended with $\varphi$ false |
+
+In the last row, "$x_i$ is false" is $b_i$, "$\neg x_i$ is false" is $a_i$, "$y_i$ is false" is $d_i$ and "$\neg y_i$ is false" is $c_i$.
+
+**B-LOSE** mirrors this for Black:
+- $c_i \wedge d_i$ (set $y_i$ both ways);
+- $c_{i+1} \wedge \neg c_i \wedge \neg d_i$ and $d_{i+1} \wedge \neg c_i \wedge \neg d_i$ (set $y_{i+1}$ before $y_i$);
+- $a_{i+1} \wedge \neg c_i \wedge \neg d_i$ and $b_{i+1} \wedge \neg c_i \wedge \neg d_i$ (unset $y_i$ after White set $x_{i+1}$);
+- $z \wedge \neg c_{n-1} \wedge \neg d_{n-1}$ (unset $y_{n-1}$ after White ended).
+
+Every term has at most 4 literals ($G_3$ allows 12).
+
+**The game is forced.** Check each flip against the terms:
+- **White's $j$-th turn.** The only flips that do not lose on the spot are $a_j$ and $b_j$, i.e. choosing $x_j$. Re-flipping an earlier $x_i$ sets it both ways or unsets it after $y_i$; flipping a later $x_i$ skips one; flipping $z$ early is caught by the $z$ term.
+- **Black's $j$-th turn.** Likewise, only $c_j$ and $d_j$ survive.
+- **The end.** After all $2n$ choices, White's only surviving flip is $z$, and it survives exactly when $\varphi$ holds. After it, every Black flip loses.
+
+So White wins this $G_3$ instance if and only if the QBF is true, and every play ends within $2n+2$ moves.
+
+`scripts/gadgets/qbf-g3.mjs` checks this on 20,000 random QBFs with $n \le 3$, also as part of `npm test`. It checks that White wins exactly when the QBF is true, that Black forces White's loss within $n+1$ turns when it is false, and that along every intended line only the intended flips survive. This is a test, not a proof.
+
+### Step 2: F–L's construction on these instances
+
+F–L turn any $G_3$ instance into a chess position of side $O(p+q)$ in which White can force a win if and only if White wins $G_3$.
+
+- Each $G_3$ move is one rook move.
+- Once $G_3$ is decided, the winner mates within $U/2$ moves.
+- Any move outside the simulation lets the opponent win a clock race of $O(U)$ moves.
+
+Since every play of the Step 1 instance ends within $2n+2$ moves, the side that wins $G_3$ forces mate within $T = O(n + U)$ plies. Here $U$ is a constant, because clauses have at most 12 literals.
+
+### Step 3: Into lattice chess
+
+Exactly as in §4: the same pieces with the same moves, an embedding margin so that no movable pawn starts on its start rank, no castling rights, and threefold repetition is harmless from an empty history.
+
+### Step 4: Padding, so the fifty-move limit is never reached
+
+Enlarge the board with more locked wall (thicker outer shields) to a side $N$ with $2L(N) > T$. Since $L(N) \ge 6.25N - 1$, a side of $N = O(n + U)$ is enough, so the reduction stays polynomial.
+
+- **QBF true.** White forces mate within $T < 2L(N)$ plies without the rule. By `winsWithin50_of_room` ([`ForcedWins.lean`](../lean/LatticeChess/ForcedWins.lean)), the same win stands with the rule. White's strategy never repeats a position (Theorem B's argument), so repetition cannot interfere either.
+- **QBF false.** White cannot force a win without the rule (F–L), so it cannot with the rule either: by `winsWithin50_imp`, every forced win under the rule is also one without it.
+
+So White wins the padded lattice-chess position if and only if the QBF is true. $\square$
+
+The padding step needs the fifty-move limit to grow with the board, as lattice chess's does. With FIDE's constant 50 moves it fails, and nothing here is claimed for that rule.
+
+**What this means.** Lattice chess is as hard as generalized chess under each rule set:
+- with no move limit, it is EXPTIME-complete, like F–L's generalized chess;
+- with its scaled fifty-move rule, it is PSPACE-complete, the most any game with a polynomial move limit can be.
+
+## 6. What a full formalization would need
+
+Done so far: the rules of lattice chess as Lean definitions (`Rules.lean`, tested against the engine), the combinatorial cores of both upper bounds (game length for the actual rules, repetition-freeness), the fifty-move padding step of Theorem D (`ForcedWins.lean`), and the first hardness gadget (the queen race, checked on fixed-size boards). A complete machine-checked result would additionally need:
 
 1. a machine model with time/space cost (no such library exists in core Lean; Mathlib has partial Turing-machine support but no complexity classes);
 2. formal definitions of PSPACE, EXPTIME and polynomial-time reductions;
-3. a formalized EXPTIME-complete source problem (a Stockmeyer–Chandra game);
+3. formalized source problems: Stockmeyer–Chandra's $G_3$, and QBF with the short $G_3$ encoding of §5;
 4. the gadget reduction itself, which is the bulk of the work: the remaining gadgets (switches, Boolean controllers, crossings, altars), proofs for every size, and the argument that they compose.
 
 As far as we know, no chess-hardness reduction has been formalized in any proof assistant.

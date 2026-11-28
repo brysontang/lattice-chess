@@ -7,6 +7,7 @@ import { AdaptiveAI } from '../src/engine/ai.js';
 import { renderPieceSVG } from '../src/ui/icons.js';
 import { renderScalingChartSVG, renderPawnDefenseStrip, renderGeometryBoardHTML } from '../src/ui/charts.js';
 import { check as checkRaceGadgets } from '../scripts/gadgets/race.mjs';
+import { check as checkQbfEncoding } from '../scripts/gadgets/qbf-g3.mjs';
 
 test('8x8 Exact FIDE Standard Chess Perft (Starting Position, depth 1..4)', () => {
   const game = new ChessGame(8);
@@ -265,4 +266,10 @@ test('Lean material model matches the engine: Φ drops exactly when the half-mov
 
 test('Hardness gadgets: every queen-race board still behaves as lean/LatticeChess/Gadgets.lean proves', () => {
   assert.equal(checkRaceGadgets({ quiet: true }), true);
+});
+
+test('Theorem D, step 1: the QBF -> G3 encoding is correct and every play is short', () => {
+  const r = checkQbfEncoding(5000);
+  assert.equal(r.ok, true);
+  assert.ok(r.trues > 500 && r.trues < 4500, `unbalanced sample (${r.trues} true of 5000)`);
 });

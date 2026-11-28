@@ -20,6 +20,7 @@
   per stair; the last move lands on the line to the enemy king and mates.
 -/
 import LatticeChess.Rules
+import LatticeChess.ForcedWins
 
 namespace LatticeChess.Gadgets
 
@@ -69,20 +70,8 @@ def Move.frm : Move → Sq
 def movers (V : Variant) (p : Position) : List Sq :=
   ((V.legalMoves p).map Move.frm).eraseDups
 
-/-- The side to move can force checkmate within `k` of its own moves. -/
-def winsWithin (V : Variant) : Nat → Position → Bool
-  | 0, _ => false
-  | k + 1, p => (V.legalMoves p).any fun m =>
-      let q := V.play p m
-      let replies := V.legalMoves q
-      if replies.isEmpty then V.inCheck q.board q.turn
-      else k != 0 && replies.all fun r => winsWithin V k (V.play q r)
-
-/-- Whatever the side to move plays, it is checkmated within `k` opponent moves. -/
-def losesWithin (V : Variant) (k : Nat) (p : Position) : Bool :=
-  let ms := V.legalMoves p
-  if ms.isEmpty then V.inCheck p.board p.turn
-  else ms.all fun m => winsWithin V k (V.play p m)
+/-! Forced wins (`Variant.winsWithin`, `Variant.losesWithin`) are defined in
+`LatticeChess.ForcedWins`. -/
 
 /-! ## The race boards (N = 16, the real 16×16 roster, fifty-move rule off) -/
 
@@ -240,7 +229,7 @@ theorem race11_no_check :
   decide +kernel
 
 /-- White's route (1) is not longer than Black's (1): White mates in 1. -/
-theorem race11_white_wins : winsWithin V16 1 race11 = true := by decide +kernel
+theorem race11_white_wins : V16.winsWithin 1 race11 = true := by decide +kernel
 
 theorem race21_only_queens_move :
     movers V16 race21 = [(4, 10)] ∧ movers V16 { race21 with turn := .black } = [(11, 5)] := by
@@ -251,10 +240,10 @@ theorem race21_no_check :
   decide +kernel
 
 /-- White's route (2) is longer than Black's (1): whatever White plays, Black mates in 1. -/
-theorem race21_white_loses : losesWithin V16 1 race21 = true := by decide +kernel
+theorem race21_white_loses : V16.losesWithin 1 race21 = true := by decide +kernel
 
 /-- No shortcut: White cannot mate in fewer than 2 moves. -/
-theorem race21_not_sooner : winsWithin V16 1 race21 = false := by decide +kernel
+theorem race21_not_sooner : V16.winsWithin 1 race21 = false := by decide +kernel
 
 theorem race12_only_queens_move :
     movers V16 race12 = [(4, 10)] ∧ movers V16 { race12 with turn := .black } = [(11, 5)] := by
@@ -265,7 +254,7 @@ theorem race12_no_check :
   decide +kernel
 
 /-- White's route (1) is not longer than Black's (2): White mates in 1. -/
-theorem race12_white_wins : winsWithin V16 1 race12 = true := by decide +kernel
+theorem race12_white_wins : V16.winsWithin 1 race12 = true := by decide +kernel
 
 theorem race22_only_queens_move :
     movers V16 race22 = [(4, 10)] ∧ movers V16 { race22 with turn := .black } = [(11, 5)] := by
@@ -276,10 +265,10 @@ theorem race22_no_check :
   decide +kernel
 
 /-- White's route (2) is not longer than Black's (2): White mates in 2. -/
-theorem race22_white_wins : winsWithin V16 2 race22 = true := by decide +kernel
+theorem race22_white_wins : V16.winsWithin 2 race22 = true := by decide +kernel
 
 /-- No shortcut: White cannot mate in fewer than 2 moves. -/
-theorem race22_not_sooner : winsWithin V16 1 race22 = false := by decide +kernel
+theorem race22_not_sooner : V16.winsWithin 1 race22 = false := by decide +kernel
 
 theorem race32_only_queens_move :
     movers V16 race32 = [(4, 10)] ∧ movers V16 { race32 with turn := .black } = [(11, 5)] := by
@@ -290,10 +279,10 @@ theorem race32_no_check :
   decide +kernel
 
 /-- White's route (3) is longer than Black's (2): whatever White plays, Black mates in 2. -/
-theorem race32_white_loses : losesWithin V16 2 race32 = true := by decide +kernel
+theorem race32_white_loses : V16.losesWithin 2 race32 = true := by decide +kernel
 
 /-- No shortcut: White cannot mate in fewer than 3 moves. -/
-theorem race32_not_sooner : winsWithin V16 2 race32 = false := by decide +kernel
+theorem race32_not_sooner : V16.winsWithin 2 race32 = false := by decide +kernel
 
 theorem race23_only_queens_move :
     movers V16 race23 = [(4, 10)] ∧ movers V16 { race23 with turn := .black } = [(11, 5)] := by
@@ -304,10 +293,10 @@ theorem race23_no_check :
   decide +kernel
 
 /-- White's route (2) is not longer than Black's (3): White mates in 2. -/
-theorem race23_white_wins : winsWithin V16 2 race23 = true := by decide +kernel
+theorem race23_white_wins : V16.winsWithin 2 race23 = true := by decide +kernel
 
 /-- No shortcut: White cannot mate in fewer than 2 moves. -/
-theorem race23_not_sooner : winsWithin V16 1 race23 = false := by decide +kernel
+theorem race23_not_sooner : V16.winsWithin 1 race23 = false := by decide +kernel
 
 theorem race33_only_queens_move :
     movers V16 race33 = [(4, 10)] ∧ movers V16 { race33 with turn := .black } = [(11, 5)] := by
@@ -318,9 +307,20 @@ theorem race33_no_check :
   decide +kernel
 
 /-- White's route (3) is not longer than Black's (3): White mates in 3. -/
-theorem race33_white_wins : winsWithin V16 3 race33 = true := by decide +kernel
+theorem race33_white_wins : V16.winsWithin 3 race33 = true := by decide +kernel
 
 /-- No shortcut: White cannot mate in fewer than 3 moves. -/
-theorem race33_not_sooner : winsWithin V16 2 race33 = false := by decide +kernel
+theorem race33_not_sooner : V16.winsWithin 2 race33 = false := by decide +kernel
+
+/-! ## The same race with the fifty-move rule switched on
+
+The rule cannot spoil a forced win that fits on the clock (`winsWithin50_of_room`): here the
+whole race takes 6 plies, far below the 16×16 limit of 2·L(16) = 200 plies. -/
+
+/-- Lattice chess at N = 16 with the default fifty-move rule. -/
+def V16rule : Variant := { V16 with fiftyMoveRule := true }
+
+theorem race33_white_wins_with_fifty_move_rule : V16rule.winsWithin50 3 race33 = true :=
+  V16rule.winsWithin50_of_room 3 race33 (by decide) (by decide +kernel)
 
 end LatticeChess.Gadgets
