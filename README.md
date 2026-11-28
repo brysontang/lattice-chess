@@ -55,7 +55,8 @@ npm run crosscheck
 │   ├── LatticeChess/
 │   │   ├── Complexity.lean   # Potential–clock lemma & repetition lemmas
 │   │   ├── Rules.lean        # The rules as executable Lean functions
-│   │   └── GameLength.lean   # O(N⁴) game-length bound for those rules
+│   │   ├── GameLength.lean   # O(N⁴) game-length bound for those rules
+│   │   └── Gadgets.lean      # Kernel-checked hardness gadgets (queen race)
 │   └── Crosscheck.lean       # Lean-vs-JS differential test executable
 ├── src/
 │   ├── engine/
@@ -70,7 +71,8 @@ npm run crosscheck
 │       ├── charts.js         # Zero-dependency SVG scaling curves & geometry studio visuals
 │       └── app.js            # Interactive Play Board, Balance Lab, and Piece Atlas UI
 ├── scripts/
-│   └── export-crosscheck.mjs # Exports engine positions + perft for the Lean cross-check
+│   ├── export-crosscheck.mjs # Exports engine positions + perft for the Lean cross-check
+│   └── gadgets/race.mjs      # Builds and checks the queen-race gadget boards
 ├── test/
 │   ├── engine.test.mjs       # FIDE Perft & N=5..32 invariant test suite
 │   └── balance.mjs           # CLI balance benchmark script

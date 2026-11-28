@@ -9,6 +9,7 @@
  * through its own colour's wall that leads to the enemy king's pocket. A queen needs one
  * move per stair, and its last move lands on the line to the enemy king and mates.
  */
+import { pathToFileURL } from 'node:url';
 import { ChessGame } from '../../src/engine/board.js';
 
 // ---------- building boards ----------
@@ -129,10 +130,11 @@ export function loses(g, k) {
 }
 
 // ---------- run ----------
-const PAIRS = [[1, 1], [2, 1], [1, 2], [2, 2], [3, 2], [2, 3], [3, 3]];
+export const PAIRS = [[1, 1], [2, 1], [1, 2], [2, 2], [3, 2], [2, 3], [3, 3]];
 const N = 16;
 
-function check() {
+/** Check every race board; returns true iff all claims hold. */
+export function check({ quiet = false } = {}) {
   let ok = true;
   for (const [a, b] of PAIRS) {
     const g = load(buildRace(N, a, b), 'w');
@@ -142,10 +144,10 @@ function check() {
     const good = wm.length === 1 && bm.length === 1 && w === expectWin && !early &&
       l === !expectWin && !g.isInCheck('w') && !g.isInCheck('b');
     ok &&= good;
-    console.log(`a=${a} b=${b}: movers ${wm} | ${bm}; wins(${a})=${w} wins(${a - 1})=${early} loses(${b})=${l} ${good ? 'OK' : 'FAIL'}`);
+    if (!quiet) console.log(`a=${a} b=${b}: movers ${wm} | ${bm}; wins(${a})=${w} wins(${a - 1})=${early} loses(${b})=${l} ${good ? 'OK' : 'FAIL'}`);
   }
-  console.log(ok ? 'all race boards OK' : 'SOME RACE BOARDS FAILED');
-  if (!ok) process.exitCode = 1;
+  if (!quiet) console.log(ok ? 'all race boards OK' : 'SOME RACE BOARDS FAILED');
+  return ok;
 }
 
 function lean() {
@@ -159,5 +161,7 @@ function lean() {
   process.stdout.write(out);
 }
 
-if (process.argv[2] === 'lean') lean();
-else check();
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  if (process.argv[2] === 'lean') lean();
+  else if (!check()) process.exitCode = 1;
+}

@@ -98,16 +98,30 @@ They reduce from Stockmeyer and Chandra's EXPTIME-complete game $G_3$. In $G_3$,
 
 F–L verify their gadgets informally, with figures and a case analysis of deviations. Theorem C is as reliable as their published proof (the standard citation for EXPTIME-completeness of chess) plus the transfer argument above. It is **not** machine-checked.
 
-A realistic first formal step: build the gadgets as concrete positions with `LatticeChess.Rules`, then check local claims by computation for fixed parameters. Examples: the shields are locked, the switch is one-way, and a given race is a forced mate in exactly the number of moves F–L state.
+### Machine-checked so far: the queen race
+
+The first gadget is built and checked: the queen race, the timing primitive behind F–L's clocks and delay lines ([`lean/LatticeChess/Gadgets.lean`](../lean/LatticeChess/Gadgets.lean)).
+
+- **The boards.** Each half of a 16×16 board is a locked wall of one colour: white pawns facing up on top, black pawns facing down below, back to back. Each queen runs a staircase channel through its own colour's wall toward the enemy king's pocket, one move per stair. The boards use the real 16×16 lattice roster.
+- **What the kernel checks.** For seven boards with route lengths $a, b \in \{1, 2, 3\}$, Lean's kernel checks four claims by running the rules (`decide +kernel`, standard axioms only):
+  - only the two queens can move (every wall piece and both kings are stuck);
+  - neither king starts in check;
+  - White, to move, wins exactly when $a \le b$: it mates within $a$ moves, or else loses within $b$;
+  - no mate comes sooner than the route allows.
+- **Regeneration.** `scripts/gadgets/race.mjs` regenerates the boards and re-checks them with the JS engine. The same check runs in `npm test`.
+
+These are fixed-size instances. F–L's argument needs the same facts for every length (parametric proofs), and it needs the other gadgets too.
+
+**Next: the one-way switch.** A queen's reachability on a fixed board is symmetric: any slide that goes one way also goes back. So a one-way switch cannot come from geometry alone. It needs a reply from White that only becomes available depending on the direction the queen came from. F–L use a pawn that can step forward only after the queen has captured the pawn in front of it, and that step opens a line of bishops covering the backward route. Their black queens travel through White's walls along corridors lined with black pawns, so that white pawns cannot attack them.
 
 ## 5. What a full formalization would need
 
-Done so far: the rules of lattice chess as Lean definitions (`Rules.lean`, tested against the engine), and the combinatorial cores of both upper bounds (game length for the actual rules, repetition-freeness). A complete machine-checked result would additionally need:
+Done so far: the rules of lattice chess as Lean definitions (`Rules.lean`, tested against the engine), the combinatorial cores of both upper bounds (game length for the actual rules, repetition-freeness), and the first hardness gadget (the queen race, checked on fixed-size boards). A complete machine-checked result would additionally need:
 
 1. a machine model with time/space cost (no such library exists in core Lean; Mathlib has partial Turing-machine support but no complexity classes);
 2. formal definitions of PSPACE, EXPTIME and polynomial-time reductions;
 3. a formalized EXPTIME-complete source problem (a Stockmeyer–Chandra game);
-4. the gadget reduction itself, which is the bulk of the work. With the rules now in Lean, individual gadgets can at least be stated and checked as concrete lattice-chess positions.
+4. the gadget reduction itself, which is the bulk of the work: the remaining gadgets (switches, Boolean controllers, crossings, altars), proofs for every size, and the argument that they compose.
 
 As far as we know, no chess-hardness reduction has been formalized in any proof assistant.
 

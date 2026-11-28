@@ -6,6 +6,7 @@ import { auditBoardBalance, evaluatePieceValue, computeScalingSweep } from '../s
 import { AdaptiveAI } from '../src/engine/ai.js';
 import { renderPieceSVG } from '../src/ui/icons.js';
 import { renderScalingChartSVG, renderPawnDefenseStrip, renderGeometryBoardHTML } from '../src/ui/charts.js';
+import { check as checkRaceGadgets } from '../scripts/gadgets/race.mjs';
 
 test('8x8 Exact FIDE Standard Chess Perft (Starting Position, depth 1..4)', () => {
   const game = new ChessGame(8);
@@ -260,4 +261,8 @@ test('Lean material model matches the engine: Φ drops exactly when the half-mov
     }
   }
   assert.ok(plies > 1000 && resets > 100, `too few plies sampled (${plies}, ${resets} resets)`);
+});
+
+test('Hardness gadgets: every queen-race board still behaves as lean/LatticeChess/Gadgets.lean proves', () => {
+  assert.equal(checkRaceGadgets({ quiet: true }), true);
 });

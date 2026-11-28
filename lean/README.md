@@ -17,6 +17,7 @@ From the repository root, `npm run prove` does the same, and `npm run crosscheck
 | `LatticeChess/Complexity.lean` | Abstract potential–clock lemma (`run_length_bound`), the material model, and repetition-freeness of rank-decreasing plays |
 | `LatticeChess/Rules.lean` | **The rules of lattice chess as executable Lean functions**: pieces and atoms, pseudo-legal and legal move generation, `play`, check, castling, generalized en passant, promotion, insufficient material, game status, perft |
 | `LatticeChess/GameLength.lean` | Theorems about those rules: every move lowers the potential Φ or ticks the clock (`pseudo_phi`), Φ ≤ N²(N+1) (`phi_le`), and every game lasts at most (N²(N+1)+1)·2L(N) plies (`game_length_le`, `fide_game_length_le`) |
+| `LatticeChess/Gadgets.lean` | Building blocks of the hardness reduction as concrete positions, with claims checked by the kernel (`decide +kernel`): the queen race, F–L's timing primitive, on seven 16×16 boards (26 theorems) |
 | `Crosscheck.lean` | Executable that recomputes perft, the per-move perft split and the game status for positions exported by the JS engine |
 
 Every theorem depends only on Lean's standard axioms (`propext`, `Classical.choice`, `Quot.sound`). There is no `sorry` and no `native_decide`.
