@@ -124,7 +124,7 @@ F–L's argument also needs their other gadgets at every size, and the argument 
 
 ### Machine-checked so far: the one-way switch
 
-A one-way switch lets a black queen through a stretch of White's wall in one direction only; F–L use switches to stop queens running backwards through the network. The switch is built and checked in [`lean/LatticeChess/Switch.lean`](../lean/LatticeChess/Switch.lean), on a 12×12 board with the real roster.
+A one-way switch lets a black queen through a stretch of White's wall in one direction only; F–L use switches to stop queens running backwards through the network. The switch is built in [`lean/LatticeChess/Switch.lean`](../lean/LatticeChess/Switch.lean), on a 12×12 board with the real roster, and [`lean/LatticeChess/SwitchForever.lean`](../lean/LatticeChess/SwitchForever.lean) proves it stays shut forever.
 
 - **Why it needs a trap.** A queen's reachability on a fixed board is symmetric: any slide can be retraced. So a one-way switch cannot come from geometry alone. It needs a reply from White that only becomes available depending on the direction the queen came from.
 - **The mechanism.** The gate square holds a white pawn U, with a second white pawn L directly below it. L is all that blocks two white rooks aimed along the A corridor.
@@ -134,10 +134,11 @@ A one-way switch lets a black queen through a stretch of White's wall in one dir
   - only the intended pieces can move;
   - neither king is in check;
   - **A → B is open:** Black forces its queen through in 4 moves, against every White reply (`switch_forward`);
-  - **B → A is shut:** Black cannot get through in 4 moves, the length of the open route, whatever it plays (`switch_backward_blocked`).
+  - **B → A is shut forever:** whatever Black plays, its queen never gets through, in any number of moves (`switch_shut_forever`).
 
-  Each claim is checked against a stated strategy, and soundness lemmas turn that into the strategy-free statement. The 4-move backward check is split by Black's first two moves, because one tree at once needs more memory than the build machine has.
-- **Stronger checks with the JS engine** (`scripts/gadgets/switch.mjs`, part of `npm test`): a full search shows Black cannot get through backwards in 6 moves (162,294 positions), and White's simple strategy (capture the queen if possible, else spring the trap, else wait) holds for 8.
+  The forward claim is checked against a stated strategy for Black, and a soundness lemma turns that into the strategy-free statement.
+- **Why "forever" can be checked.** F–L's timing constant grows with the formula, so a switch that holds for a fixed number of moves is not enough. White's strategy is simple: capture the queen if possible, else spring the trap, else wait with a tempo rook. Against it, only 128 positions with Black to move ever arise from the B end, each the switch board with at most nine squares changed. The kernel checks, in 16 chunks, that this set is closed: from each position every Black move keeps the queen off the A end, and White's reply is legal and leads back into the set. An induction on the number of moves then gives the statement for every number of moves.
+- **JS cross-check** (`scripts/gadgets/switch.mjs`): as part of `npm test`, the engine re-checks the forward route and, against White's strategy, the backward block for 8 moves. Run directly, it also does a full 6-move search for the backward direction (162,294 positions).
 
 ## 5. With the fifty-move rule: PSPACE-hardness
 
@@ -217,7 +218,7 @@ The padding step needs the fifty-move limit to grow with the board, as lattice c
 
 ## 6. What a full formalization would need
 
-Done so far: the rules of lattice chess as Lean definitions (`Rules.lean`, tested against the engine), the combinatorial cores of both upper bounds (game length for the actual rules, repetition-freeness), steps 1 and 4 of Theorem D (the short QBF encoding in `G3.lean`, the fifty-move padding in `ForcedWins.lean`), the queen race proved at every length and board size (`RaceFamily.lean`), and the one-way switch checked on a fixed board (`Switch.lean`). A complete machine-checked result would additionally need:
+Done so far: the rules of lattice chess as Lean definitions (`Rules.lean`, tested against the engine), the combinatorial cores of both upper bounds (game length for the actual rules, repetition-freeness), steps 1 and 4 of Theorem D (the short QBF encoding in `G3.lean`, the fifty-move padding in `ForcedWins.lean`), the queen race proved at every length and board size (`RaceFamily.lean`), and the one-way switch, open in 4 moves and shut forever, on a fixed 12×12 board (`Switch.lean`, `SwitchForever.lean`). A complete machine-checked result would additionally need:
 
 1. a machine model with time/space cost (no such library exists in core Lean; Mathlib has partial Turing-machine support but no complexity classes);
 2. formal definitions of PSPACE, EXPTIME and polynomial-time reductions;

@@ -56,10 +56,12 @@ npm run crosscheck
 │   │   ├── Complexity.lean   # Potential–clock lemma & repetition lemmas
 │   │   ├── Rules.lean        # The rules as executable Lean functions
 │   │   ├── GameLength.lean   # O(N⁴) game-length bound for those rules
+│   │   ├── Moves.lean        # General facts about moves, attacks and check
 │   │   ├── G3.lean           # QBF -> short G3 game, proved (PSPACE-hardness, step 1)
 │   │   ├── ForcedWins.lean   # Forced wins with and without the fifty-move rule
 │   │   ├── Gadgets.lean      # Kernel-checked hardness gadgets: queen races
 │   │   ├── Switch.lean       # Kernel-checked one-way switch
+│   │   ├── SwitchForever.lean # Proof that the switch stays shut forever
 │   │   ├── Walls.lean        # Stuck pieces and walls, for every board size
 │   │   └── RaceFamily.lean   # The queen race, proved for every length and board size
 │   └── Crosscheck.lean       # Lean-vs-JS differential test executable

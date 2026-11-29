@@ -63,6 +63,22 @@ def ofRows (rows : List (List Char)) (turn : Color) : Position :=
   { board := boardOf rows, turn, castling := ⟨false, false, false, false⟩, ep := none,
     halfmove := 0 }
 
+/-- Off the drawn rows and columns the board is empty. -/
+theorem boardOf_off (rows : List (List Char)) (n : Nat) (hlen : rows.length = n)
+    (hrow : ∀ r ∈ rows, r.length = n) {s : Sq}
+    (hs : ¬(0 ≤ s.1 ∧ s.1 < n ∧ 0 ≤ s.2 ∧ s.2 < n)) : boardOf rows s = none := by
+  unfold boardOf
+  split
+  · rfl
+  · rename_i h
+    split
+    · rename_i row hr
+      have hmem : row ∈ rows := List.mem_of_getElem? hr
+      have := hrow row hmem
+      rw [List.getElem?_eq_none (by omega)]
+      rfl
+    · rfl
+
 /-! ## What we check -/
 
 def Move.frm : Move → Sq
