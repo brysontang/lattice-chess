@@ -61,7 +61,8 @@ npm run crosscheck
 │   │   ├── ForcedWins.lean   # Forced wins with and without the fifty-move rule
 │   │   ├── Gadgets.lean      # Kernel-checked hardness gadgets: queen races
 │   │   ├── Switch.lean       # Kernel-checked one-way switch
-│   │   ├── SwitchForever.lean # Proof that the switch stays shut forever
+│   │   ├── SwitchForever.lean # The switch stays shut forever, on every board size
+│   │   ├── Frame.lean        # Padding: gadgets work inside any bigger board
 │   │   ├── Walls.lean        # Stuck pieces and walls, for every board size
 │   │   └── RaceFamily.lean   # The queen race, proved for every length and board size
 │   └── Crosscheck.lean       # Lean-vs-JS differential test executable

@@ -124,7 +124,7 @@ F–L's argument also needs their other gadgets at every size, and the argument 
 
 ### Machine-checked so far: the one-way switch
 
-A one-way switch lets a black queen through a stretch of White's wall in one direction only; F–L use switches to stop queens running backwards through the network. The switch is built in [`lean/LatticeChess/Switch.lean`](../lean/LatticeChess/Switch.lean), on a 12×12 board with the real roster, and [`lean/LatticeChess/SwitchForever.lean`](../lean/LatticeChess/SwitchForever.lean) proves it stays shut forever.
+A one-way switch lets a black queen through a stretch of White's wall in one direction only; F–L use switches to stop queens running backwards through the network. The switch is built in [`lean/LatticeChess/Switch.lean`](../lean/LatticeChess/Switch.lean), on a 12×12 board with the real roster. [`lean/LatticeChess/SwitchForever.lean`](../lean/LatticeChess/SwitchForever.lean) proves it stays shut forever, and that it works on every board size.
 
 - **Why it needs a trap.** A queen's reachability on a fixed board is symmetric: any slide can be retraced. So a one-way switch cannot come from geometry alone. It needs a reply from White that only becomes available depending on the direction the queen came from.
 - **The mechanism.** The gate square holds a white pawn U, with a second white pawn L directly below it. L is all that blocks two white rooks aimed along the A corridor.
@@ -138,6 +138,13 @@ A one-way switch lets a black queen through a stretch of White's wall in one dir
 
   The forward claim is checked against a stated strategy for Black, and a soundness lemma turns that into the strategy-free statement.
 - **Why "forever" can be checked.** F–L's timing constant grows with the formula, so a switch that holds for a fixed number of moves is not enough. White's strategy is simple: capture the queen if possible, else spring the trap, else wait with a tempo rook. Against it, only 128 positions with Black to move ever arise from the B end, each the switch board with at most nine squares changed. The kernel checks, in 16 chunks, that this set is closed: from each position every Black move keeps the queen off the A end, and White's reply is legal and leads back into the set. An induction on the number of moves then gives the statement for every number of moves.
+- **On every board size.** Put the switch in the corner of any board of side at least 12, in any variant, and fill the rest with back-to-back pawn wall. A general padding theorem ([`lean/LatticeChess/Frame.lean`](../lean/LatticeChess/Frame.lean), `legalMoves_embed`) says a position passing a few local checks has exactly the same legal moves inside the wall as on its own small board:
+  - every ray of the side to move that leaves the box runs into its own wall;
+  - knights' first hops are blocked;
+  - kings are unique and not attacked by wall pawns;
+  - no pawn of the side to move is near a start or promotion rank.
+
+  The same kernel check that proves closure also checks these conditions on every position of the closed set. So the switch stays shut forever on every board size (`switch_shut_forever_any_size`), and the forward route works there too (`switch_forward_any_size`).
 - **JS cross-check** (`scripts/gadgets/switch.mjs`): as part of `npm test`, the engine re-checks the forward route and, against White's strategy, the backward block for 8 moves. Run directly, it also does a full 6-move search for the backward direction (162,294 positions).
 
 ## 5. With the fifty-move rule: PSPACE-hardness
@@ -218,7 +225,7 @@ The padding step needs the fifty-move limit to grow with the board, as lattice c
 
 ## 6. What a full formalization would need
 
-Done so far: the rules of lattice chess as Lean definitions (`Rules.lean`, tested against the engine), the combinatorial cores of both upper bounds (game length for the actual rules, repetition-freeness), steps 1 and 4 of Theorem D (the short QBF encoding in `G3.lean`, the fifty-move padding in `ForcedWins.lean`), the queen race proved at every length and board size (`RaceFamily.lean`), and the one-way switch, open in 4 moves and shut forever, on a fixed 12×12 board (`Switch.lean`, `SwitchForever.lean`). A complete machine-checked result would additionally need:
+Done so far: the rules of lattice chess as Lean definitions (`Rules.lean`, tested against the engine), the combinatorial cores of both upper bounds (game length for the actual rules, repetition-freeness), steps 1 and 4 of Theorem D (the short QBF encoding in `G3.lean`, the fifty-move padding in `ForcedWins.lean`), the queen race proved at every length and board size (`RaceFamily.lean`), the one-way switch, open in 4 moves and shut forever, on every board size (`Switch.lean`, `SwitchForever.lean`), and a padding theorem that carries any gadget passing local checks to every larger board (`Frame.lean`). A complete machine-checked result would additionally need:
 
 1. a machine model with time/space cost (no such library exists in core Lean; Mathlib has partial Turing-machine support but no complexity classes);
 2. formal definitions of PSPACE, EXPTIME and polynomial-time reductions;
@@ -229,7 +236,7 @@ Done so far: the rules of lattice chess as Lean definitions (`Rules.lean`, teste
 - [`Walls.lean`](../lean/LatticeChess/Walls.lean) proves, for every position and every board size, that a blocked pawn is stuck, that so is a piece hemmed in by its own pieces, and that a side whose pieces are all stuck has no legal move;
 - [`RaceFamily.lean`](../lean/LatticeChess/RaceFamily.lean) builds on it with the rest of the race: queen moves along a staircase of any length, kings with no legal moves (attack reasoning: an enemy pawn covers every square next to a king's pocket), and the game-tree induction over the race.
 
-The same method should carry over to the switch and the other gadgets: describe each by a formula in its own coordinates, classify every square, prove the move and attack facts once for each colour, then induct over the game.
+The switch is done too, in two steps. Shut forever: the positions arising against White's strategy form a closed set, checked by the kernel. Every board size: the padding theorem of [`Frame.lean`](../lean/LatticeChess/Frame.lean) carries a gadget checked on its own small board to every bigger board filled with wall, given local conditions that the kernel checks along the way. The padding theorem applies to any gadget, so the remaining gadgets can be proved on small boards. What it does not give is composition, where gadgets interact through channels instead of sitting in inert wall.
 
 As far as we know, no chess-hardness reduction has been formalized in any proof assistant.
 

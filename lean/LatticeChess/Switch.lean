@@ -26,8 +26,8 @@
 
   All theorems are proved by `decide +kernel` (standard axioms only). The A → B claim is
   checked against a stated strategy for Black, and a soundness lemma turns that into the
-  strategy-free statement `reaches`. The B → A direction, shut for every number of moves, is
-  proved in `SwitchForever.lean`. `scripts/gadgets/switch.mjs` re-checks the same board with
+  strategy-free statement `reaches`. `SwitchForever.lean` proves the B → A direction shut for
+  every number of moves, and both directions on every board size. `scripts/gadgets/switch.mjs` re-checks the same board with
   the JS engine.
 -/
 import LatticeChess.Gadgets
@@ -160,12 +160,17 @@ theorem switch_no_check :
     V12.inCheck switchFromB.board .white = false ∧ V12.inCheck switchFromB.board .black = false := by
   decide +kernel
 
+/-- Black's strategy brings the queen from the A end to the B end in 4 moves, against every
+    White reply (checked by the kernel). -/
+theorem switch_forward_cert : reachesWith V12 blackStrategy (3, 7) 4 switchFromA = true := by
+  decide +kernel
+
 /-- **A → B is open:** Black's queen gets from the A end to the B end in 4 moves, whatever
     White does. -/
 theorem switch_forward : reaches V12 (3, 7) 4 switchFromA = true :=
-  reachesWith_sound V12 blackStrategy (3, 7) 4 switchFromA (by decide +kernel)
+  reachesWith_sound V12 blackStrategy (3, 7) 4 switchFromA switch_forward_cert
 
 /-! The B → A direction is proved for every number of moves in `SwitchForever.lean`
-(`switch_shut_forever`). -/
+(`switch_shut_forever`), and both directions on every board size. -/
 
 end LatticeChess.Gadgets
