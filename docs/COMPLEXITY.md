@@ -223,7 +223,25 @@ The padding step needs the fifty-move limit to grow with the board, as lattice c
 - with no move limit, it is EXPTIME-complete, like F–L's generalized chess;
 - with its scaled fifty-move rule, it is PSPACE-complete, the most any game with a polynomial move limit can be.
 
-## 6. What a full formalization would need
+## 6. No shortcut from $N+1$ to $N$
+
+Could the bigger board be beaten with what works on the smaller one? For example, by turning every $(N+1)\times(N+1)$ position into an $N\times N$ position with the same winner, and playing that one? The hardness theorems rule this out.
+
+**Corollary E (paper, from Theorems C and D).** There is no polynomial-time procedure that maps every position on an $(N+1)\times(N+1)$ board to a position on a smaller board with the same outcome, for all $N \ge N_0$:
+- without the fifty-move rule, unconditionally;
+- with it (the default), unless P = PSPACE.
+
+*Proof.* Suppose such maps exist, each computable in time polynomial in $N$. Given a position on an $N\times N$ board, apply the map for its size, then the map for the new size, and so on, until the board is at most $N_0\times N_0$. That takes at most $N$ steps, each polynomial in $N$. Only finitely many positions fit on boards up to $N_0$ (the clock matters only below the fifty-move limit), so a fixed table gives the outcome. Together this decides LATTICE-CHESS in polynomial time. Without the fifty-move rule the problem is EXPTIME-hard (Theorem C), and by the time hierarchy theorem no EXPTIME-hard problem is in P. With the rule it is PSPACE-hard (Theorem D), so P = PSPACE would follow. ∎
+
+The same argument rules out any efficient map that shrinks the board at all. Translating a strategy from the smaller board is a special case: it can only help if the position translates to one with the same outcome.
+
+What this does and does not say:
+- It is about **positions**, the question of §1. It says nothing about the standard opening position, which, as for chess, nobody can solve at any interesting size.
+- It is a **worst-case** statement: some positions on bigger boards are genuinely harder. Many positions are easy at every size.
+- The opposite direction is easy: **the bigger board contains the smaller one.** Put a smaller position in a corner and fill the rest with locked wall, and the game is the same (`Frame.lean`, machine-checked for positions that pass its local checks). So the $(N+1)$-board is at least as hard as the $N$-board, and cannot be reduced back to it.
+- **Forced wins get longer as the board grows** (machine-checked, `race_mate_length` in `RaceFamily.lean`): on the $2H\times 2H$ board there are positions where the side to move forces mate in exactly $H-5$ moves and no fewer. A strategy that searches a fixed number of moves ahead therefore misses wins on large enough boards.
+
+## 7. What a full formalization would need
 
 Done so far: the rules of lattice chess as Lean definitions (`Rules.lean`, tested against the engine), the combinatorial cores of both upper bounds (game length for the actual rules, repetition-freeness), steps 1 and 4 of Theorem D (the short QBF encoding in `G3.lean`, the fifty-move padding in `ForcedWins.lean`), the queen race proved at every length and board size (`RaceFamily.lean`), the one-way switch, open in 4 moves and shut forever, on every board size (`Switch.lean`, `SwitchForever.lean`), and a padding theorem that carries any gadget passing local checks to every larger board (`Frame.lean`). A complete machine-checked result would additionally need:
 

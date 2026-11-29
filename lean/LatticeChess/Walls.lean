@@ -16,7 +16,7 @@
     facing down) cannot move, on any board size, whichever side is to move.
 
   `RaceFamily.lean` builds on these to prove the queen race for every size
-  (docs/COMPLEXITY.md §6).
+  (docs/COMPLEXITY.md §7).
 -/
 import LatticeChess.GameLength
 

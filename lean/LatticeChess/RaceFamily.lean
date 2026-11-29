@@ -33,6 +33,8 @@
     mate within `a` moves when `a ≤ b`; loses within `b` moves, whatever it plays, when
     `b < a`; and can never mate sooner than `a` moves. With the fifty-move rule on, nothing
     changes (`race_white_wins_with_fifty_move_rule`).
+  * `race_mate_length`: so forced wins get longer as the board grows; on the `2H × 2H` board
+    White can force mate in exactly `H - 5` moves and no fewer.
   * `gadget_races_from_family`: the race outcomes of `Gadgets.lean`, re-derived from these
     theorems instead of by search.
 
@@ -1211,6 +1213,19 @@ theorem race_white_not_sooner (hN : V.N = 2 * H) (ha : 1 ≤ a) (hb : 1 ≤ b) (
   obtain ⟨hN', hL, hH⟩ := start_hyps V hN hHa hHb
   exact race_not_sooner hN' hL hH (a - 1) .white _ 0 (fun c => by cases c <;> simp [both])
     (fun c => by cases c <;> simp only [both] <;> omega) (by simp only [both]; omega)
+
+/-- **Forced wins get longer as the board grows.** On the `2H × 2H` board (`H ≥ 6`) the race
+    with both routes of length `H - 5` is a forced win for White in exactly `H - 5` moves: it
+    mates within `H - 5` moves, and cannot within `H - 6`. A strategy that searches a fixed
+    number of moves ahead misses it on every large enough board. -/
+theorem race_mate_length (hN : V.N = 2 * H) (hH : 6 ≤ H) :
+    V.winsWithin (H - 5) (racePos H (both (H - 5 : Nat) (H - 5 : Nat)) (both 0 0) .white 0) = true ∧
+    V.winsWithin (H - 6) (racePos H (both (H - 5 : Nat) (H - 5 : Nat)) (both 0 0) .white 0) =
+      false := by
+  refine ⟨race_white_wins V hN (by omega) (by omega) (by omega) (by omega) (Nat.le_refl _), ?_⟩
+  have := race_white_not_sooner V (a := H - 5) (b := H - 5) hN (by omega) (by omega) (by omega)
+    (by omega)
+  rwa [show H - 5 - 1 = H - 6 by omega] at this
 
 /-- With the fifty-move rule on, nothing changes: the whole race fits on the clock. -/
 theorem race_white_wins_with_fifty_move_rule (hN : V.N = 2 * H) (ha : 1 ≤ a) (hb : 1 ≤ b)
