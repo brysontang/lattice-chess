@@ -18,7 +18,7 @@ A zero-dependency generalization of chess to arbitrary $N \times N$ boards ($N \
 - **Zero Move-0 Opening Snipes & 100% Move-0 Pawn Defense** — Oblique riders ($b \ge 2$) are capped at Chebyshev span $N - 3$ (unrestricted from the center for $N \ge 6$, zero Move-0 threats for all $N \ge 5$), and odd-$N$ rosters use parity-preserving wing pairing to maintain exact Light/Dark color-complex balance.
 - **Mechanically Verified Lean 4 Proofs** — 34 sorry-free theorems in [`lean/LatticeChess.lean`](./lean/LatticeChess.lean) (Lean 4 core, zero external dependencies) proving $D_4$ symmetry, color-bound unreachability, odd/even mirror parity, Move-0 safety, central unboundedness, leaper collapse vs. two-sided uniform scale invariance for all $N \ge 8$, pawn midline meeting, and castling bounds.
 - **Executable Rules in Lean** — The full rules (move generation, check, castling, generalized en passant, promotion, game status) are ported to Lean in [`lean/LatticeChess/Rules.lean`](./lean/LatticeChess/Rules.lean) and cross-checked against the JS engine: identical perft counts, root moves and game status on all 409 exported positions from $N = 5$ to $40$ (8.2 million perft nodes; `npm run crosscheck`). See [`lean/README.md`](./lean/README.md).
-- **Computational Complexity** — Deciding who wins from a position is as hard as in generalized chess, rule for rule. With the scaled fifty-move rule it is PSPACE-complete: every game provably lasts $O(N^4)$ plies (proved in Lean for the ported rules), and the hardness comes from Fraenkel–Lichtenstein's construction on short instances. With `fiftyMoveRule: false` it is EXPTIME-complete, so some positions provably need exponential time, and no efficient procedure can reduce the $(N+1)\times(N+1)$ game to the $N\times N$ one. The hardness proofs are paper proofs that transfer Fraenkel–Lichtenstein's construction, with some steps machine-checked, among them the queen race gadget at every board size. See [`docs/COMPLEXITY.md`](./docs/COMPLEXITY.md).
+- **Computational Complexity** — Deciding who wins from a position is as hard as in generalized chess, rule for rule. With the scaled fifty-move rule it is PSPACE-complete: every game provably lasts $O(N^4)$ plies (proved in Lean for the ported rules), and the hardness comes from Fraenkel–Lichtenstein's construction on short instances. With `fiftyMoveRule: false` it is EXPTIME-complete, so some positions provably need exponential time, and no efficient procedure can reduce the $(N+1)\times(N+1)$ game to the $N\times N$ one. Forced wins also get longer: on every even-sized board from 28×28 up there are positions whose shortest forced mate takes about $N^2/12$ moves, with or without the fifty-move rule (proved in Lean). The hardness proofs are paper proofs that transfer Fraenkel–Lichtenstein's construction, with some steps machine-checked, among them the queen race gadget at every board size. See [`docs/COMPLEXITY.md`](./docs/COMPLEXITY.md).
 - **Interactive Web App + Adaptive AI + Balance Lab** — Play any $N \times N$ (`5×5` to `28×28+`) against an adaptive alpha-beta AI or in AI-vs-AI watch mode, inspect live SVG movement vectors, explore scaling curves in the **Balance Lab**, and visualize $D_4$ rays & BFS transit heatmaps in the **Piece Atlas**.
 
 ---
@@ -64,7 +64,8 @@ npm run crosscheck
 │   │   ├── SwitchForever.lean # The switch stays shut forever, on every board size
 │   │   ├── Frame.lean        # Padding: gadgets work inside any bigger board
 │   │   ├── Walls.lean        # Stuck pieces and walls, for every board size
-│   │   └── RaceFamily.lean   # The queen race, proved for every length and board size
+│   │   ├── RaceFamily.lean   # The queen race, proved for every length and board size
+│   │   └── KnightSnake.lean  # Forced wins of quadratic length, with the fifty-move rule too
 │   └── Crosscheck.lean       # Lean-vs-JS differential test executable
 ├── src/
 │   ├── engine/
@@ -82,6 +83,7 @@ npm run crosscheck
 │   ├── export-crosscheck.mjs # Exports engine positions + perft for the Lean cross-check
 │   └── gadgets/
 │       ├── race.mjs          # Builds and checks the queen-race gadget boards
+│       ├── snake.mjs         # Builds and checks the knight-snake boards (long forced wins)
 │       ├── switch.mjs        # Builds and checks the one-way switch
 │       └── qbf-g3.mjs        # Checks the QBF -> short G3 encoding (Theorem D, step 1)
 ├── test/

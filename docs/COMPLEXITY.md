@@ -239,11 +239,64 @@ What this does and does not say:
 - It is about **positions**, the question of §1. It says nothing about the standard opening position, which, as for chess, nobody can solve at any interesting size.
 - It is a **worst-case** statement: some positions on bigger boards are genuinely harder. Many positions are easy at every size.
 - The opposite direction is easy: **the bigger board contains the smaller one.** Put a smaller position in a corner and fill the rest with locked wall, and the game is the same (`Frame.lean`, machine-checked for positions that pass its local checks). So the $(N+1)$-board is at least as hard as the $N$-board, and cannot be reduced back to it.
-- **Forced wins get longer as the board grows** (machine-checked, `race_mate_length` in `RaceFamily.lean`): on the $2H\times 2H$ board there are positions where the side to move forces mate in exactly $H-5$ moves and no fewer. A strategy that searches a fixed number of moves ahead therefore misses wins on large enough boards.
+- **Forced wins get longer as the board grows**, quadratically (machine-checked, §7). A strategy that searches a fixed number of moves ahead, or any number growing more slowly than $N^2$, misses wins on large enough boards.
 
-## 7. What a full formalization would need
+## 7. How long can a forced win be?
 
-Done so far: the rules of lattice chess as Lean definitions (`Rules.lean`, tested against the engine), the combinatorial cores of both upper bounds (game length for the actual rules, repetition-freeness), steps 1 and 4 of Theorem D (the short QBF encoding in `G3.lean`, the fifty-move padding in `ForcedWins.lean`), the queen race proved at every length and board size (`RaceFamily.lean`), the one-way switch, open in 4 moves and shut forever, on every board size (`Switch.lean`, `SwitchForever.lean`), and a padding theorem that carries any gadget passing local checks to every larger board (`Frame.lean`). A complete machine-checked result would additionally need:
+A Rubik's cube has a *God's number*: the most moves any scrambled position needs. The chess analogue is
+$$G(N) = \text{the longest shortest forced win on the } N\times N \text{ board,}$$
+the maximum, over positions where the side to move can force mate, of the fewest moves it needs against the best defense. A program that looks $k$ moves ahead finds every forced win only if $k \ge G(N)$, so the growth of $G(N)$ measures how much harder bigger boards get, in a way Corollary E does not: Corollary E is about computation time, $G(N)$ about lookahead.
+
+| Variant | Lower bound on $G(N)$ | Upper bound on $G(N)$ |
+|---|---|---|
+| **With** the fifty-move rule (default) | $\ge (N^2 - 32N)/12$ for even $N \ge 28$ (Lean, `snake_mate_length`) | $O(N^4)$ (Lean, Theorem A: no game is longer) |
+| **Without** the fifty-move rule | $\ge (N^2 - 32N)/12$ (Lean); superpolynomial unless PSPACE = EXPTIME (paper) | $2^{O(N^2 \log N)}$ (Theorem B: a winning strategy never repeats a position) |
+
+For comparison, the $N\times N\times N$ cube's God's number is $\Theta(N^2/\log N)$ (Demaine et al., 2011). Lattice chess's longest forced wins already grow faster than that with the fifty-move rule. Without it they outgrow every polynomial, unless PSPACE = EXPTIME.
+
+**Without the rule, $G(N)$ is superpolynomial unless PSPACE = EXPTIME (paper).** Suppose $G(N) \le p(N)$ for a polynomial $p$. Then "can the side to move force mate?" is the same question as "can it force mate within $p(N)$ moves?", and a depth-first search of the game tree to that depth answers it in polynomial space: it keeps one position per level, and a forced win never needs a repeated position (Theorem B). The problem is EXPTIME-hard (Theorem C), so EXPTIME would be inside PSPACE. With the rule, $G(N)$ is polynomial (Theorem A), and this argument says nothing, as it should: that game is in PSPACE.
+
+### Machine-checked: forced wins of quadratic length
+
+[`lean/LatticeChess/KnightSnake.lean`](../lean/LatticeChess/KnightSnake.lean) builds, on every $2H\times 2H$ board with $H \ge 14$, a position in which White forces mate, and proves:
+
+- without the fifty-move rule, White forces mate in exactly $D$ moves and no fewer, where $N^2 \le 12D + 32N$;
+- with the rule, White still forces mate, within $D + m - 2$ moves (one extra move per turn of the route, $m \approx N/6$), and still not in fewer than $D$.
+
+For example, $D = 21$ on 28×28, $D = 657$ on 100×100 and $D = 2909$ on 200×200. The linear queen race gives 9, 45 and 95 on the same boards.
+
+- **The board.** Each half is again a back-to-back pawn wall of one colour. Through it a knight route snakes back and forth: $m$ horizontal segments of $w$ cells, with $w \approx N/2$ and $m \approx N/6$. Within a segment the knight zigzags between two rows, one cell per move. One extra cell joins each segment to the next. The route ends at a cell from which the knight checks the enemy king in its pocket.
+  - A bishop stands under every route cell, so no pawn can push into the route. Where a bishop would see the route, under the turn cells and under the first cell of every segment after the first, a knight stands instead.
+  - The route never passes a knight's leap from itself, and never takes the same leap twice in a row. So the knight can only step one cell on or back, even where the variant lets knights ride several leaps (adaptive knights on boards of side 16 and up).
+- **Why a knight.** A queen's zigzag cannot turn a corner without touching itself, and the queen would then take a shortcut. A knight's route can turn with one extra cell.
+- **The fifty-move rule.** A route of about $N^2/12$ moves with no pawn move would be a fifty-move draw: the limit is about $6N$ moves. So each half has a reservoir: a pawn at the foot of an empty corridor on the board's edge. The side that is ahead pushes it once per turn of the route, which resets the clock. The pushes cost moves, so Black's knight starts a whole segment behind White's.
+- **The proof** follows the race of §4. From the rules, with no search:
+  - every wall piece is stuck (`stuck`);
+  - the knight can only step one cell on or back (`knight_moves`), and the reservoir pawn only up its corridor (`res_moves`);
+  - nothing gives check until a knight reaches the end of its route, and its arrival is mate (`no_check`, `check_arrived`, `mated`);
+  - by induction over the game, the side with the shorter route wins, and nobody mates sooner than their knight's distance (`race_wins`, `race_not_sooner`);
+  - with the rule, the same induction also tracks the clock and the pushes still owed (`race_wins50`).
+- **Cross-checks.** `node scripts/gadgets/snake.mjs check` builds the boards cell by cell and checks them with the JS engine at every size from 16×16 to 44×44:
+  - at every cell of either route, the side to move has exactly the expected moves (the knight one cell on or back, the push);
+  - the knight on the last cell mates;
+  - small races, played out by search, end as the theorems say.
+
+  `snakePos_14` proves that the Lean formula draws exactly the 28×28 board the script checks. The size checks, the searches and this board comparison run in `npm test`.
+
+**What is open.** With the rule, the bounds are $N^2$ and $N^4$. Raising the lower bound would need forced wins that make many more irreversible moves, each separated by long reversible stretches. Without the rule, an unconditional superpolynomial lower bound would need a gadget that forces exponentially long play, for example a binary counter.
+
+## 8. What a full formalization would need
+
+Done so far:
+- the rules of lattice chess as Lean definitions (`Rules.lean`, tested against the engine);
+- the combinatorial cores of both upper bounds (game length for the actual rules, repetition-freeness);
+- steps 1 and 4 of Theorem D (the short QBF encoding in `G3.lean`, the fifty-move padding in `ForcedWins.lean`);
+- the queen race, proved at every length and board size (`RaceFamily.lean`);
+- the one-way switch, open in 4 moves and shut forever, on every board size (`Switch.lean`, `SwitchForever.lean`);
+- a padding theorem that carries any gadget passing local checks to every larger board (`Frame.lean`);
+- forced wins of quadratic length, with and without the fifty-move rule (`KnightSnake.lean`, §7).
+
+A complete machine-checked result would additionally need:
 
 1. a machine model with time/space cost (no such library exists in core Lean; Mathlib has partial Turing-machine support but no complexity classes);
 2. formal definitions of PSPACE, EXPTIME and polynomial-time reductions;
@@ -264,3 +317,4 @@ As far as we know, no chess-hardness reduction has been formalized in any proof 
 - L. J. Stockmeyer and A. K. Chandra, "Provably difficult combinatorial games", *SIAM J. Computing* 8(2), 1979, 151–174.
 - J. A. Storer, "On the complexity of chess", *J. Computer and System Sciences* 27(1), 1983, 77–100.
 - J. M. Robson, "N by N checkers is Exptime complete", *SIAM J. Computing* 13(2), 1984, 252–267.
+- E. D. Demaine, M. L. Demaine, S. Eisenstat, A. Lubiw and A. Winslow, "Algorithms for solving Rubik's cubes", *Proc. ESA 2011*, LNCS 6942, 689–700.
