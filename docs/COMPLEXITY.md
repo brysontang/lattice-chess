@@ -233,7 +233,7 @@ Could the bigger board be beaten with what works on the smaller one? For example
 
 *Proof.* Suppose such maps exist, each computable in time polynomial in $N$. Given a position on an $N\times N$ board, apply the map for its size, then the map for the new size, and so on, until the board is at most $N_0\times N_0$. That takes at most $N$ steps, each polynomial in $N$. Only finitely many positions fit on boards up to $N_0$ (the clock matters only below the fifty-move limit), so a fixed table gives the outcome. Together this decides LATTICE-CHESS in polynomial time. Without the fifty-move rule the problem is EXPTIME-hard (Theorem C), and by the time hierarchy theorem no EXPTIME-hard problem is in P. With the rule it is PSPACE-hard (Theorem D), so P = PSPACE would follow. ∎
 
-The same argument rules out any efficient map that shrinks the board at all. Translating a strategy from the smaller board is a special case: it can only help if the position translates to one with the same outcome.
+The same argument rules out any efficient map that shrinks the board at all. Playing a smaller board's strategy on the bigger board means exactly this kind of translation: map the position down, play the move the smaller board's strategy picks, map it back. The corollary says no efficient translation keeps the outcome. It does not rule out schemes that consult the smaller board's answers many times per position: chaining those down to a fixed size costs exponential time, so the argument above gives no contradiction.
 
 What this does and does not say:
 - It is about **positions**, the question of §1. It says nothing about the standard opening position, which, as for chess, nobody can solve at any interesting size.
