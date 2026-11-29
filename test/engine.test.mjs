@@ -9,6 +9,9 @@ import { renderScalingChartSVG, renderPawnDefenseStrip, renderGeometryBoardHTML 
 import { check as checkRaceGadgets, checkFamily as checkRaceFamily } from '../scripts/gadgets/race.mjs';
 import { check as checkQbfEncoding } from '../scripts/gadgets/qbf-g3.mjs';
 import { check as checkSwitch } from '../scripts/gadgets/switch.mjs';
+import { checkSize as checkSnakeSize, checkSearch as checkSnakeSearch, startRows as snakeStartRows }
+  from '../scripts/gadgets/snake.mjs';
+import { readFileSync } from 'node:fs';
 
 test('8x8 Exact FIDE Standard Chess Perft (Starting Position, depth 1..4)', () => {
   const game = new ChessGame(8);
@@ -281,4 +284,17 @@ test('Theorem D, step 1: the QBF -> G3 encoding is correct and every play is sho
 
 test('Hardness gadgets: the one-way switch still behaves as lean/LatticeChess/Switch.lean proves', () => {
   assert.equal(checkSwitch({ quiet: true }), true);
+});
+
+test('Long forced wins: the knight snake of lean/LatticeChess/KnightSnake.lean moves and mates as proved', () => {
+  // every cell of either route: exactly the knight's step on, its step back and the reservoir
+  // push are legal, and the knight on the last cell mates
+  for (const H of [8, 9, 14, 15]) assert.equal(checkSnakeSize(H, { quiet: true }), true, `H=${H}`);
+  // small races played out by search
+  assert.equal(checkSnakeSearch({ quiet: true }), true);
+  // the 28x28 starting board in KnightSnake.lean (`snakePos_14`) is the one drawn here
+  const lean = readFileSync(new URL('../lean/LatticeChess/KnightSnake.lean', import.meta.url), 'utf8');
+  const block = lean.slice(lean.indexOf('def snake14Rows'), lean.indexOf(']', lean.indexOf('def snake14Rows')));
+  const rows = [...block.matchAll(/"([^"]*)"/g)].map(m => m[1]);
+  assert.deepEqual(rows, snakeStartRows(14));
 });
