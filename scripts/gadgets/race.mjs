@@ -3,6 +3,7 @@
  *
  *   node scripts/gadgets/race.mjs check   # check every race board with the JS engine
  *   node scripts/gadgets/race.mjs lean    # print the boards and theorems for Gadgets.lean
+ *   node scripts/gadgets/race.mjs family  # the formula of RaceFamily.lean against the engine
  *
  * Each half of an N x N board is a solid wall of one colour (white pawns facing up on top,
  * black pawns facing down below, back to back). Each queen sits in a staircase channel
@@ -66,6 +67,41 @@ export function buildRace(N, a, b, opts = {}) {
         const c = bot.cells.get(`${N - 1 - x},${N - 1 - y}`);
         row += c === '.' ? '.' : (c === c.toUpperCase() ? c.toLowerCase() : c.toUpperCase());
       }
+    }
+    rows.push(row);
+  }
+  return rows;
+}
+
+// ---------- the board formula of lean/LatticeChess/RaceFamily.lean ----------
+// Each half in its own coordinates (u, v): row v = 0 meets the other half, the owner's
+// pawns face +v. Stair k is (sx(k), k + 2); a bishop stands under every stair; the enemy
+// king's pocket and the rook sit at the top of the staircase.
+const sx = (i) => 4 + (((i % 2) + 2) % 2); // Lean's Int.emod
+function tag(a, u, v) {
+  if (2 <= v && v <= a + 3 && u === sx(v - 2)) return 'stair';
+  if (1 <= v && v <= a + 2 && u === sx(v - 1)) return 'bishop';
+  if (u === 2 * sx(a + 1) - sx(a) && v === a + 4) return 'king';
+  if (u === 3 * sx(a + 1) - 2 * sx(a) && v === a + 3) return 'rook';
+  return 'pawn';
+}
+function halfChar(white, a, q, u, v) {
+  const own = (ch) => (white ? ch : ch.toLowerCase());
+  switch (tag(a, u, v)) {
+    case 'stair': return v === q + 2 ? own('Q') : '.';
+    case 'bishop': return own('B');
+    case 'king': return white ? 'k' : 'K';
+    case 'rook': return own('R');
+    default: return own('P');
+  }
+}
+/** `board H L S` of RaceFamily.lean: routes a (White) and b (Black), queens on stairs i, j. */
+export function formulaRace(H, a, b, i = 0, j = 0) {
+  const rows = [];
+  for (let y = 2 * H - 1; y >= 0; y--) {
+    let row = '';
+    for (let x = 0; x < 2 * H; x++) {
+      row += y >= H ? halfChar(true, a, i, x, y - H) : halfChar(false, b, j, 2 * H - 1 - x, H - 1 - y);
     }
     rows.push(row);
   }
@@ -150,6 +186,40 @@ export function check({ quiet = false } = {}) {
   return ok;
 }
 
+/**
+ * The Lean family against the JS side: the formula draws exactly `buildRace`'s boards at every
+ * even size up to `maxN`, and on some boards larger than the kernel ever searched the engine
+ * finds what `race_white_wins` / `race_white_loses` / `race_white_not_sooner` prove.
+ */
+export function checkFamily({ quiet = false, maxN = 32 } = {}) {
+  let ok = true;
+  let boards = 0;
+  for (let N = 12; N <= maxN; N += 2) {
+    const H = N / 2;
+    for (let a = 1; a <= H - 5; a++) {
+      for (let b = 1; b <= H - 5; b++) {
+        boards++;
+        if (JSON.stringify(formulaRace(H, a, b)) !== JSON.stringify(buildRace(N, a, b))) {
+          ok = false;
+          if (!quiet) console.log(`formula differs from buildRace at N=${N} a=${a} b=${b}`);
+        }
+      }
+    }
+  }
+  if (!quiet) console.log(`formula = buildRace on ${boards} boards (N = 12..${maxN})`);
+  for (const [H, a, b] of [[10, 5, 5], [10, 5, 4], [10, 4, 5], [11, 6, 5]]) {
+    const g = load(formulaRace(H, a, b), 'w');
+    const wm = movers(g, 'w'), bm = movers(g, 'b');
+    const w = wins(g, a), early = wins(g, a - 1), l = loses(g, b);
+    const good = wm.length === 1 && bm.length === 1 && w === (a <= b) && !early && l === (b < a);
+    ok &&= good;
+    if (!quiet) {
+      console.log(`N=${2 * H} a=${a} b=${b}: wins(${a})=${w} wins(${a - 1})=${early} loses(${b})=${l} ${good ? 'OK' : 'FAIL'}`);
+    }
+  }
+  return ok;
+}
+
 function lean() {
   let out = '';
   for (const [a, b] of PAIRS) {
@@ -163,5 +233,6 @@ function lean() {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   if (process.argv[2] === 'lean') lean();
+  else if (process.argv[2] === 'family') { if (!checkFamily()) process.exitCode = 1; }
   else if (!check()) process.exitCode = 1;
 }

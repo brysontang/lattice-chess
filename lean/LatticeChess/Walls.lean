@@ -15,7 +15,7 @@
   * `wall_stuck`: a solid back-to-back pawn wall (white pawns facing up above black pawns
     facing down) cannot move, on any board size, whichever side is to move.
 
-  These are the first step toward proving the race and switch gadgets for every size
+  `RaceFamily.lean` builds on these to prove the queen race for every size
   (docs/COMPLEXITY.md §6).
 -/
 import LatticeChess.GameLength

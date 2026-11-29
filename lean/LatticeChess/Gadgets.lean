@@ -18,6 +18,9 @@
   the enemy king's pocket. A bishop stands under every white channel square (and over every
   black one), where a pawn would otherwise step into the channel. A queen needs one move
   per stair; the last move lands on the line to the enemy king and mates.
+
+  These seven boards are checked by search. `RaceFamily.lean` proves the race for every route
+  length and board size, and re-derives the outcomes checked here.
 -/
 import LatticeChess.Rules
 import LatticeChess.ForcedWins

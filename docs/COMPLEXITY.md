@@ -100,9 +100,9 @@ They reduce from Stockmeyer and Chandra's EXPTIME-complete game $G_3$. In $G_3$,
 
 F–L verify their gadgets informally, with figures and a case analysis of deviations. Theorem C is as reliable as their published proof (the standard citation for EXPTIME-completeness of chess) plus the transfer argument above. It is **not** machine-checked.
 
-### Machine-checked so far: the queen race
+### Machine-checked so far: the queen race, at every length
 
-The first gadget is built and checked: the queen race, the timing primitive behind F–L's clocks and delay lines ([`lean/LatticeChess/Gadgets.lean`](../lean/LatticeChess/Gadgets.lean)).
+The first gadget is built and proved: the queen race, the timing primitive behind F–L's clocks and delay lines. It was first checked by search on fixed boards ([`lean/LatticeChess/Gadgets.lean`](../lean/LatticeChess/Gadgets.lean)), and is now proved for every route length and board size ([`lean/LatticeChess/RaceFamily.lean`](../lean/LatticeChess/RaceFamily.lean)).
 
 - **The boards.** Each half of a 16×16 board is a locked wall of one colour: white pawns facing up on top, black pawns facing down below, back to back. Each queen runs a staircase channel through its own colour's wall toward the enemy king's pocket, one move per stair. The boards use the real 16×16 lattice roster.
 - **What the kernel checks.** For seven boards with route lengths $a, b \in \{1, 2, 3\}$, Lean's kernel checks four claims by running the rules (`decide +kernel`, standard axioms only):
@@ -111,8 +111,16 @@ The first gadget is built and checked: the queen race, the timing primitive behi
   - White, to move, wins exactly when $a \le b$: it mates within $a$ moves, or else loses within $b$;
   - no mate comes sooner than the route allows.
 - **Regeneration.** `scripts/gadgets/race.mjs` regenerates the boards and re-checks them with the JS engine. The same check runs in `npm test`.
+- **Every length, by proof.** `RaceFamily.lean` defines the race board by a formula: a $2H \times 2H$ board with routes of $a, b \ge 1$ moves, for every $H \ge \max(a, b) + 5$. Each half is described in its own coordinates, so every lemma about a half is proved once and holds for both colours. From the rules, with no search, it proves:
+  - every pawn, bishop and rook is stuck, wherever the queens stand (`stuck`);
+  - every king move walks into an attack: an enemy pawn covers each square next to a king's pocket (`king_move_check`);
+  - from stair $k$, a queen can only step to stair $k \pm 1$ (`queen_moves`);
+  - a queen short of its last stair attacks nothing of the enemy, and on its last stair it gives check (`no_check`, `check_arrived`). So the side to move has exactly the two queen steps, and is checkmated once the other queen arrives (`mem_legalMoves`, `mated`);
+  - by induction over the game: White, to move, mates within $a$ moves when $a \le b$; loses within $b$ moves, whatever it plays, when $b < a$; and can never mate sooner than $a$ moves (`race_white_wins`, `race_white_loses`, `race_white_not_sooner`). With the fifty-move rule on, nothing changes.
 
-These are fixed-size instances. F–L's argument needs the same facts for every length (parametric proofs), and it needs the other gadgets too.
+  The formula reproduces the seven 16×16 boards exactly, and the twelve race outcomes checked by search there follow from the general theorems (`gadget_races_from_family`). On the JS side, `node scripts/gadgets/race.mjs family` (part of `npm test`) checks that the formula draws the same boards as the JS builder at every even size up to 32×32 (506 boards), and that the engine finds the proved outcomes on 20×20 and 22×22 races.
+
+F–L's argument also needs their other gadgets at every size, and the argument that the gadgets compose.
 
 ### Machine-checked so far: the one-way switch
 
@@ -209,22 +217,18 @@ The padding step needs the fifty-move limit to grow with the board, as lattice c
 
 ## 6. What a full formalization would need
 
-Done so far: the rules of lattice chess as Lean definitions (`Rules.lean`, tested against the engine), the combinatorial cores of both upper bounds (game length for the actual rules, repetition-freeness), steps 1 and 4 of Theorem D (the short QBF encoding in `G3.lean`, the fifty-move padding in `ForcedWins.lean`), and the first hardness gadget (the queen race, checked on fixed-size boards). A complete machine-checked result would additionally need:
+Done so far: the rules of lattice chess as Lean definitions (`Rules.lean`, tested against the engine), the combinatorial cores of both upper bounds (game length for the actual rules, repetition-freeness), steps 1 and 4 of Theorem D (the short QBF encoding in `G3.lean`, the fifty-move padding in `ForcedWins.lean`), the queen race proved at every length and board size (`RaceFamily.lean`), and the one-way switch checked on a fixed board (`Switch.lean`). A complete machine-checked result would additionally need:
 
 1. a machine model with time/space cost (no such library exists in core Lean; Mathlib has partial Turing-machine support but no complexity classes);
 2. formal definitions of PSPACE, EXPTIME and polynomial-time reductions;
 3. formalized source problems: Stockmeyer–Chandra's $G_3$ as EXPTIME-complete (the short QBF encoding of §5 is already proved, in `G3.lean`);
 4. the gadget reduction itself, which is the bulk of the work: the remaining gadgets (Boolean controllers, crossings, altars), proofs for every size, and the argument that they compose.
 
-**Toward gadgets of every size.** The races and the switch above are checked on fixed boards. The reduction needs them at every size, which means reasoning about a whole family of boards. [`Walls.lean`](../lean/LatticeChess/Walls.lean) proves the first ingredient for every position and every board size:
-- a blocked pawn is stuck, and so is a piece hemmed in by its own pieces;
-- if every piece of the side to move is stuck, it has no legal move;
-- a solid back-to-back wall cannot move on any board size.
+**Gadgets of every size.** The reduction needs its gadgets at every size, which means reasoning about a whole family of boards rather than running the rules on one. The queen race is now done this way:
+- [`Walls.lean`](../lean/LatticeChess/Walls.lean) proves, for every position and every board size, that a blocked pawn is stuck, that so is a piece hemmed in by its own pieces, and that a side whose pieces are all stuck has no legal move;
+- [`RaceFamily.lean`](../lean/LatticeChess/RaceFamily.lean) builds on it with the rest of the race: queen moves along a staircase of any length, kings with no legal moves (attack reasoning: an enemy pawn covers every square next to a king's pocket), and the game-tree induction over the race.
 
-The race still needs three more ingredients, each proved for the whole family:
-- the queen's moves along a staircase of any length;
-- the two kings having no legal moves (this needs attack reasoning, because a king's pocket borders defended enemy pawns);
-- the game-tree induction over the race itself.
+The same method should carry over to the switch and the other gadgets: describe each by a formula in its own coordinates, classify every square, prove the move and attack facts once for each colour, then induct over the game.
 
 As far as we know, no chess-hardness reduction has been formalized in any proof assistant.
 

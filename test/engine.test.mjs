@@ -6,7 +6,7 @@ import { auditBoardBalance, evaluatePieceValue, computeScalingSweep } from '../s
 import { AdaptiveAI } from '../src/engine/ai.js';
 import { renderPieceSVG } from '../src/ui/icons.js';
 import { renderScalingChartSVG, renderPawnDefenseStrip, renderGeometryBoardHTML } from '../src/ui/charts.js';
-import { check as checkRaceGadgets } from '../scripts/gadgets/race.mjs';
+import { check as checkRaceGadgets, checkFamily as checkRaceFamily } from '../scripts/gadgets/race.mjs';
 import { check as checkQbfEncoding } from '../scripts/gadgets/qbf-g3.mjs';
 import { check as checkSwitch } from '../scripts/gadgets/switch.mjs';
 
@@ -267,6 +267,10 @@ test('Lean material model matches the engine: Φ drops exactly when the half-mov
 
 test('Hardness gadgets: every queen-race board still behaves as lean/LatticeChess/Gadgets.lean proves', () => {
   assert.equal(checkRaceGadgets({ quiet: true }), true);
+});
+
+test('Hardness gadgets: the race formula of lean/LatticeChess/RaceFamily.lean draws buildRace at every size, and larger races play out as proved', () => {
+  assert.equal(checkRaceFamily({ quiet: true }), true);
 });
 
 test('Theorem D, step 1: the QBF -> G3 encoding is correct and every play is short', () => {
