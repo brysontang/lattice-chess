@@ -17,14 +17,16 @@ open when every square strictly between its ends must be empty:
 - the capture rule: every empty square a carrier sees at home, except its safe exit, must be
   capturable at once by the other side. Any other piece that attacks an empty square could also
   move there, so the capturer must be the other carrier or an enemy pawn (the flip pawn counts)
-  whose push square is filled and which the carrier does not see.
+  whose push square is filled and which the carrier does not see;
+- the blocking rule: the first piece on each of a carrier's lines must be of its own colour (no
+  captures at home) and frozen, so some pawn, knight, bishop or rook must fit there without a
+  move into a square that must stay empty and without attacking the other carrier or the pawn.
 
 Coordinates are relative to p0 = (0,0); merged_controller.py takes them as they are printed.
 
-    python3 scripts/design/controller_layouts.py [--stops 3] [--box 5] [--kinds qq] [--mode E]
+    python3 scripts/design/controller_layouts.py [--stops 3] [--box 5] [--kinds qq] [--mode E] [--captures]
 
 `--kinds` gives the black and white carriers' pieces: q (queen), r (rook) or b (bishop).
-With the defaults, two layouts survive, mirror images of each other.
 """
 import argparse
 import itertools
@@ -34,6 +36,8 @@ ap.add_argument('--stops', type=int, default=3)
 ap.add_argument('--box', type=int, default=5)
 ap.add_argument('--kinds', default='qq')
 ap.add_argument('--mode', default='E', choices=['E', 'GH'])
+ap.add_argument('--captures', action='store_true',
+                help='a carrier at home may capture a wall piece if that loses it at once')
 A = ap.parse_args()
 
 DIRS = [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)]
@@ -100,6 +104,39 @@ def pawn_guard(t, white, empty, enemy, enemy_dirs, f, homes):
     return False
 
 
+KN = [(1, 2), (2, 1), (-1, 2), (-2, 1), (1, -2), (2, -1), (-1, -2), (-2, -1)]
+
+
+def frozen_options(t, white, empty, enemies):
+    """Piece kinds that could stand on t, of the given colour, with no move into a square that
+    must be empty and no attack on a known enemy piece (`enemies`)."""
+    bad = lambda q: q in empty or q in enemies
+    fwd = 1 if white else -1
+    out = []
+    push = (t[0], t[1] + fwd)
+    if push not in empty and push not in enemies and not any((t[0] + d, t[1] + fwd) in enemies for d in (-1, 1)):
+        out.append('p')
+    if not any(bad((t[0] + a, t[1] + b)) for a, b in KN):
+        out.append('n')
+    if not any(bad((t[0] + a, t[1] + b)) for a, b in DIRS[4:]):
+        out.append('b')
+    if not any(bad((t[0] + a, t[1] + b)) for a, b in DIRS[:4]):
+        out.append('r')
+    return out
+
+
+def blockers(q, empty, dirs):
+    """The first non-empty square on each of q's lines."""
+    out = set()
+    for dx, dy in dirs:
+        s = (q[0] + dx, q[1] + dy)
+        while s in BOX and s in empty:
+            s = (s[0] + dx, s[1] + dy)
+        if s in BOX:
+            out.add(s)
+    return out
+
+
 def problems(eT, eF, h, c, clk, stops):
     why = []
     for st in ('unset', 'set'):
@@ -119,6 +156,16 @@ def problems(eT, eF, h, c, clk, stops):
             if not (st == 'set' and t == P0) and t not in attacked(h, empty, QD) and \
                     not pawn_guard(t, False, empty, c, CD, None, (h, c)):
                 why.append(f'{st}: C can stop on {t} unpunished'); break
+        # every square that ends one of Q's lines needs a frozen black piece, and C's a white one
+        # (with --captures the blocker may instead be a frozen enemy piece the carrier can take)
+        for t in blockers(h, empty, QD) - {BLK, f, c}:
+            if not frozen_options(t, False, empty, {c, f}) and \
+                    not (A.captures and frozen_options(t, True, empty, {h})):
+                why.append(f'{st}: nothing frozen can block Q at {t}'); break
+        for t in blockers(c, empty, CD) - {BLK, f, h}:
+            if not frozen_options(t, True, empty, {h}) and \
+                    not (A.captures and frozen_options(t, False, empty, {c, f})):
+                why.append(f'{st}: nothing frozen can block C at {t}'); break
         ce = clk.get('E', clk.get('G'))
         if sees(safe, ce, empty | {h}, QD): why.append(f'{st}: Q on its exit sees C\'s clock square')
         if sees(safe, c, empty | {h}, QD) or sees(c, safe, empty | {h}, CD): why.append(f'{st}: Q on its exit sees C')

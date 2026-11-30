@@ -158,15 +158,25 @@ So a same-coloured queen needs two exits only in Black's last two controllers.
 
 **The detour.** In the set-only game White can still falsify a negative literal (v, false) during Black's attack, by pushing v's pawn before that queen has left. Fraenkel and Lichtenstein's detour route lets the queen reach the old value's channel one move later, which costs Black exactly the tempo White spent. Here the detour can branch off the v-exit: from eT one step into the first segment of the not-v channel. Positive literals need no detour, because a variable cannot be unset.
 
-**Layouts.** [`controller_layouts.py`](../scripts/design/controller_layouts.py) enumerates the core squares with the pawn's two guarded squares as Q's exits, C's exit on p0 and E seen by both, and rejects layouts that fail for every filling of the walls. Two rules do most of the work:
-- a square both queens see at home must stay empty, since any piece there could be captured by one of them;
-- every square a queen can reach at home, except its safe exit, must be capturable at once by the other side. Any other piece attacking an empty square could also move there, so the capturer must be the other queen or a frozen enemy pawn.
+**Layouts.** [`controller_layouts.py`](../scripts/design/controller_layouts.py) enumerates the core squares and rejects layouts that fail for every filling of the walls. Here Q's exits are the pawn's two guarded squares, C's exit is p0, and E is seen by both queens. Three rules do most of the work:
+- **closure:** a square both queens see at home must stay empty, since any piece there could be captured by one of them;
+- **capture rule:** every square a queen can reach at home, except its safe exit, must be capturable at once by the other side. Any other piece attacking an empty square could also move there, so the capturer must be the other queen or a frozen enemy pawn;
+- **blocking rule:** the first piece on each of a queen's lines must be frozen and of the queen's own colour. Some pawn, knight, bishop or rook must fit there without a move into a square that must stay empty.
 
-Up to two extra stops per line, nothing survives; with three, one layout and its mirror image do: Q three squares below its exits on the same file, C directly under the pawn, and E beside Q, which C sees diagonally through Q's first stop. C then attacks every square on Q's file below the exits. With a black rook in place of the queen, compact layouts exist with one extra stop, but rook channels cannot run sideways through pawn walls, so queens stay.
+With all three rules, no layout survives: none up to five extra stops per line, with either clock design (one shared square, or each queen guarding the other's entry). With a black rook in place of the queen a layout exists, but rook channels cannot run sideways through pawn walls. So queens stay, and the rules relax instead.
 
 A pawn cannot release the clock either, by stepping into the queen's empty home. With one flip pawn, the exits must lie on the file beside the pawn. Any other placement puts the pawn's push square next to the home, where the queen attacks the pawn.
 
-**Status.** The walls for this layout are being searched with [`merged_controller.py`](../scripts/design/merged_controller.py). `checkMerged` in [`controller.mjs`](../scripts/gadgets/controller.mjs) re-checks a found board with the engine. It also requires every stray queen to be lost to a capture that cannot be answered by recapturing.
+**Relaxations.** Fraenkel and Lichtenstein's queens may stray and be lost, and so may ours:
+- a queen at home may capture a wall piece if the capture loses it at once. Black is then down its literal queen, and the other queen's clock runs with a head start;
+- once a queen has left, pieces next to the empty homes may step in;
+- a queen that has left may capture, but only where it is lost at once. The one exception: in the set state, Q on eT stands next to the pushed pawn and may take it. That only costs Black a tempo in its own attack, since nothing else uses the pawn by then.
+
+z3's unsat cores ([`merged_controller.py`](../scripts/design/merged_controller.py) `--core`) found each of these. For example, the square above p1 must hold a piece, so the pawn cannot push twice. A black piece there would move at home, and a white one is captured by Q standing on eF. So it is a white pawn, defended.
+
+**Status.** With these relaxations, z3 finds walls for the layout with three stops: `CONTROLLER_ROWS` in [`controller.mjs`](../scripts/gadgets/controller.mjs), 15×15. `checkController` confirms every requirement with the engine. It also confirms room for the literal channels, the detour and both clocks to leave the controller. Two problems remain:
+- **Answerable captures.** A queen that strays onto one square (one per queen) is captured by a pawn that the other side can take back. The straying side still ends a queen down for a pawn. Demanding a clean capture everywhere is unsat for all nine layouts tried.
+- **Channel isolation.** The first stops of Q's two channels and of the detour lie on an open file that C, once released onto E, sees down. So C could capture Q there. Requiring those squares to be safe from the released queen is unsat for this layout when the first stop must be next to the exit. With first stops anywhere along the exit lines, the search is still running.
 
 ## Next steps
 

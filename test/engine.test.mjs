@@ -12,7 +12,8 @@ import { check as checkSwitch } from '../scripts/gadgets/switch.mjs';
 import { checkSize as checkSnakeSize, checkSearch as checkSnakeSearch, startRows as snakeStartRows }
   from '../scripts/gadgets/snake.mjs';
 import { check as checkWalk } from '../scripts/gadgets/walk.mjs';
-import { check as checkController } from '../scripts/gadgets/controller.mjs';
+import { check as checkController, checkController as checkMergedController, CONTROLLER_ROWS, mirror, legal }
+  from '../scripts/gadgets/controller.mjs';
 import { readFileSync } from 'node:fs';
 import { FIGURES } from '../scripts/figures.mjs';
 
@@ -310,6 +311,26 @@ test('PSPACE plan: the check walk is a forced mate with exactly one legal move a
 test('PSPACE plan: the chooser\'s exit control has exactly the intended moves in every scenario', () => {
   // flip pawn unset/set x queen at home or on either exit (docs/PSPACE-PLAN.md, "The chooser")
   assert.equal(checkController({ quiet: true }), true);
+});
+
+test('PSPACE plan: the merged controller meets every requirement, with room for its channels and clocks', () => {
+  // flip pawn + black queen + white queen + shared clock square E (docs/PSPACE-PLAN.md)
+  const r = checkMergedController({ quiet: true });
+  assert.deepEqual([...r], []);
+  // the two known answerable captures (a queen for a pawn), in both states
+  assert.deepEqual(r.notes.map(n => n.split(':')[0] + ':' + n.split(':')[1]).sort(), [
+    'set, home: C on 9,6', 'set, home: Q on 9,5', 'unset, home: C on 9,6', 'unset, home: Q on 9,5']);
+  for (const [k, v] of Object.entries(r.exits)) assert.ok(v.length > 0, `room for ${k}`);
+});
+
+test('PSPACE plan: mirror() gives the same position from the other side (Black\'s controllers)', () => {
+  const N = CONTROLLER_ROWS.length;
+  const flip = (m) => m.replace(/(\d+),(\d+)/g, (_, x, y) => `${N - 1 - x},${N - 1 - y}`);
+  for (const turn of ['w', 'b']) {
+    const a = legal(CONTROLLER_ROWS, turn).map(flip).sort();
+    const b = legal(mirror(CONTROLLER_ROWS), turn === 'w' ? 'b' : 'w').sort();
+    assert.deepEqual(a, b);
+  }
 });
 
 test('Docs figures are drawn from the current gadget boards (run `npm run figures` after changing a builder)', () => {

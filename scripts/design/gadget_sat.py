@@ -103,17 +103,33 @@ class Gadget:
     def attacks(self, over, side, sq):
         """Condition: some piece of `side` attacks sq (a pawn diagonally forward). The same as
         `side` capturing on sq when sq holds an enemy piece, with much smaller formulas."""
+        conds = [c for f, c in self.attackers(over, side, sq)]
+        return Or(conds) if conds else False
+
+    def clean_capture(self, over, side, sq):
+        """Condition: `side` can capture on sq (which holds an enemy piece) with some piece after
+        which the other side cannot recapture on sq."""
+        other = 'b' if side == 'w' else 'w'
+        opts = []
+        for f, cond in self.attackers(over, side, sq):
+            after = dict(over)
+            after[f] = '.'
+            opts.append(And(cond, Not(self.attacks(after, other, sq))))
+        return Or(opts) if opts else False
+
+    def attackers(self, over, side, sq):
+        """(square, condition) for each square from which a piece of `side` may attack sq."""
         P, Nn, Bb, Rr, Qq = ('P', 'N', 'B', 'R', 'Q') if side == 'w' else ('p', 'n', 'b', 'r', 'q')
         conds = []
         back = -1 if side == 'w' else 1
         for dx in (-1, 1):
             s = (sq[0] + dx, sq[1] + back)
             if self.on(s):
-                conds.append(self.mk(self.is_(self.content(s, over), [CODE[P]])))
+                conds.append((s, self.mk(self.is_(self.content(s, over), [CODE[P]]))))
         for dx, dy in KN:
             s = (sq[0] + dx, sq[1] + dy)
             if self.on(s):
-                conds.append(self.mk(self.is_(self.content(s, over), [CODE[Nn]])))
+                conds.append((s, self.mk(self.is_(self.content(s, over), [CODE[Nn]]))))
         for dirs, kinds in ((ORTH, (Rr, Qq)), (DIAG, (Bb, Qq))):
             for dx, dy in dirs:
                 path, k = [], 1
@@ -123,13 +139,12 @@ class Gadget:
                         break
                     tc = self.content(s, over)
                     clear = And([self.mk(self.empty(q, over)) for q in path]) if path else True
-                    conds.append(And(clear, self.mk(self.is_(tc, [CODE[x] for x in kinds]))))
+                    conds.append((s, And(clear, self.mk(self.is_(tc, [CODE[x] for x in kinds])))))
                     if isinstance(tc, int) and tc != 0:
                         break  # a fixed piece blocks the rest of the line
                     path.append(s)
                     k += 1
-        conds = [c for c in conds if c is not False]
-        return Or(conds) if conds else False
+        return [(f, c) for f, c in conds if c is not False]
 
     @staticmethod
     def mk(b):

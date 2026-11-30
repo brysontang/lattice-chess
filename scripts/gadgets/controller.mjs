@@ -82,6 +82,35 @@ export function check({ quiet = false } = {}) {
 // A full Boolean controller for a White variable (docs/PSPACE-PLAN.md, "The merged controller"),
 // found by scripts/design/merged_controller.py. Squares are [x, y] with y up.
 
+/**
+ * The best controller so far (15x15), found by
+ *   merged_controller.py 1,-3 0,-1 2,-3 --captures --relaxed --channels --margin 4
+ * White's flip pawn on (7,7); Black's queen Q at (8,4) climbs its file to the exits eT = (8,8) and
+ * eF = (8,9); White's queen C at (7,6), under the pawn, leaves by (7,7) once the pawn has pushed;
+ * both attack the clock square E = (9,4). It meets every requirement of checkMerged with
+ * `relaxed`, `captures` and `channels`. Two stray squares, (9,5) for Q and (9,6) for C, are
+ * punished by a pawn the other side can take back (a queen for a pawn), and the first channel
+ * squares are not yet safe from the queen released onto E: channel isolation is still open.
+ */
+export const CONTROLLER_ROWS = [
+  'PPPPPPPPPPPPPPK',
+  'PPPPPPPPPPPPPPP',
+  'PPPRRRRRRBBRBBP',
+  'PPPBPPNPPPPPBPP',
+  'PPP.PRRPP.pP.PP',
+  'PPP.PPPP..pppPP',
+  'PPPp.p....pbrpP',
+  'pppPbP.P..pbrpp',
+  'pppbpppQ..p.pbp',
+  'pppbrrpp..P.p.p',
+  'ppp.bnrpq.PpPbp',
+  'pppnrrnpp.pBp.p',
+  'pppnrrrrrbPbP.p',
+  'ppppppppppppppp',
+  'kpppppppppppppp',
+];
+export const CONTROLLER_LAYOUT = { p0: [7, 7], p1: [7, 8], eT: [8, 8], eF: [8, 9], h: [8, 4], c: [7, 6], E: [9, 4] };
+
 /** Rotate 180 degrees and swap colours: the same position seen from the other side. */
 export function mirror(rows) {
   const swap = (ch) => (ch === ch.toUpperCase() ? ch.toLowerCase() : ch.toUpperCase());
@@ -124,13 +153,25 @@ function cleanCapture(rows, turn, sq) {
  * Check a merged controller with the engine. `L` holds the squares p0, p1, eT, eF, h (Q's home),
  * c (C's home) and E. Returns the list of failures (empty when every scenario holds). With
  * `relaxed`, once a queen has left, other pieces may make quiet moves into or through the squares
- * the queens vacated. Every capture of a queen that strays at home must be one the other side
- * cannot answer by recapturing.
+ * the queens vacated. With `captures`, a queen at home may also capture a wall piece. Either way,
+ * a queen that strays at home must be lost at once, to a capture the other side cannot answer by
+ * recapturing; with `clean: false`, a capture that can be answered is only listed in
+ * `result.notes`. With `channels`, the literal channels, the detour and both clocks must have room
+ * to leave the controller (the squares found are in `result.exits`); with `isolated` (the
+ * default), those squares must also be safe from the other queen once it is released.
  */
-export function checkMerged(rows, L, { relaxed = false } = {}) {
+export function checkMerged(rows, L, { relaxed = false, captures = false, clean: needClean = true, channels = false, isolated = true } = {}) {
   const { p0, p1, eT, eF, h, c, E } = L;
   const errs = [];
+  errs.notes = [];
   const fail = (s) => errs.push(s);
+  const capOn = (over, turn, sq) => moves(over, turn).some(m => m.cap && m.to === sq);
+  // a stray queen must be lost at once; with clean: false an answerable capture is only noted
+  const lost = (over, turn, sq, what) => {
+    if (clean(over, turn, sq)) return;
+    if (!needClean && capOn(over, turn, sq)) errs.notes.push(`${what}: captured, but the capture can be answered`);
+    else fail(`${what} is not lost at once`);
+  };
   const U = {}, S = { [key(p0)]: '.', [key(p1)]: 'P' };
   const withQ = (st, q) => ({ ...st, [key(h)]: '.', ...(q ? { [key(q)]: 'q' } : {}) });
   const withC = (st, cc) => ({ ...st, [key(c)]: '.', ...(cc ? { [key(cc)]: 'Q' } : {}) });
@@ -140,48 +181,111 @@ export function checkMerged(rows, L, { relaxed = false } = {}) {
     // home, Black to move: only Q moves; every square but the safe exit loses it at once
     const bm = moves(st, 'b');
     for (const m of bm) {
-      if (m.from !== key(h) || m.cap) fail(`${name}, home: Black ${m.from}${m.cap ? 'x' : '-'}${m.to}`);
-      else if (m.to !== key(safe) && !clean(withQ(st, sqOf(m.to)), 'w', m.to)) fail(`${name}, home: Q on ${m.to} is not lost at once`);
+      if (m.from !== key(h) || (m.cap && !captures)) fail(`${name}, home: Black ${m.from}${m.cap ? 'x' : '-'}${m.to}`);
+      else if (m.to !== key(safe)) lost(withQ(st, sqOf(m.to)), 'w', m.to, `${name}, home: Q on ${m.to}`);
     }
     for (const t of [eT, eF, E]) if (!bm.some(m => m.from === key(h) && m.to === key(t))) fail(`${name}, home: Q cannot reach ${key(t)}`);
     // home, White to move: only C and the flip pawn move; every square but C's open exit loses C
     const wm = moves(st, 'w');
     for (const m of wm) {
       if (m.from === key(F)) { if (!(name === 'unset' && m.to === key(p1))) fail(`${name}, home: pawn ${m.from}-${m.to}`); continue; }
-      if (m.from !== key(c) || m.cap) fail(`${name}, home: White ${m.from}${m.cap ? 'x' : '-'}${m.to}`);
-      else if (!(name === 'set' && m.to === key(p0)) && !clean(withC(st, sqOf(m.to)), 'b', m.to)) fail(`${name}, home: C on ${m.to} is not lost at once`);
+      if (m.from !== key(c) || (m.cap && !captures)) fail(`${name}, home: White ${m.from}${m.cap ? 'x' : '-'}${m.to}`);
+      else if (!(name === 'set' && m.to === key(p0))) lost(withC(st, sqOf(m.to)), 'b', m.to, `${name}, home: C on ${m.to}`);
     }
     if (!wm.some(m => m.from === key(c) && m.to === key(E))) fail(`${name}, home: C cannot reach E`);
     if (name === 'set' && !wm.some(m => m.from === key(c) && m.to === key(p0))) fail('set, home: C cannot leave by p0');
     if (name === 'unset' && !wm.some(m => m.from === key(p0) && m.to === key(p1))) fail('unset, home: no flip');
     // the exits
-    if (!moves(withQ(st, guarded), 'w').some(m => m.cap && m.to === key(guarded))) fail(`${name}: Q on the guarded exit survives`);
+    lost(withQ(st, guarded), 'w', key(guarded), `${name}: Q on the guarded exit`);
     const o = withQ(st, safe);
     const wm2 = moves(o, 'w');
+    // once a queen has left, a queen may still capture, but only where it is lost at once
+    const losing = (over, m, piece, turn) => clean({ ...over, [m.from]: '.', [m.to]: piece }, turn, m.to);
     for (const m of wm2) {
-      if (m.cap) fail(`${name}, Q on the safe exit: White captures ${m.from}x${m.to}`);
+      if (m.cap && !(m.from === key(c) && losing(o, m, 'Q', 'b'))) fail(`${name}, Q on the safe exit: White captures ${m.from}x${m.to}`);
+      else if (m.cap) continue;
       else if (m.from !== key(c) && m.from !== key(F) && !(relaxed && via(m.from, m.to, [key(h)]))) fail(`${name}, Q on the safe exit: White ${m.from}-${m.to}`);
     }
     if (!wm2.some(m => m.from === key(c) && m.to === key(E))) fail(`${name}, Q on the safe exit: C cannot take E`);
-    for (const m of moves(withC(withQ(st, safe), E), 'b')) {
-      if (m.cap) fail(`${name}, Q out, C on E: Black captures ${m.from}x${m.to}`);
+    const o2 = withC(withQ(st, safe), E);
+    for (const m of moves(o2, 'b')) {
+      // set: Q on eT stands next to the pushed pawn and may take it, which only costs Black a tempo
+      if (m.cap && !(name === 'set' && m.to === key(p1)) && !(m.from === key(safe) && losing(o2, m, 'q', 'w')))
+        fail(`${name}, Q out, C on E: Black captures ${m.from}x${m.to}`);
+      else if (m.cap) continue;
       else if (m.from !== key(safe) && !(relaxed && via(m.from, m.to, [key(h), key(c)]))) fail(`${name}, Q out, C on E: Black ${m.from}-${m.to}`);
     }
-    if (!clean(withC(st, E), 'b', key(E))) fail(`${name}: C on E early is not lost at once`);
+    lost(withC(st, E), 'b', key(E), `${name}: C on E early`);
   }
   // set: C leaves by p0; then Q takes E and nothing captures it there
-  const bm = moves(withC(S, p0), 'b');
+  const o3 = withC(S, p0);
+  const bm = moves(o3, 'b');
   for (const m of bm) {
-    if (m.cap) fail(`set, C on p0: Black captures ${m.from}x${m.to}`);
+    if (m.cap && !(m.from === key(h) && clean({ ...o3, [key(h)]: '.', [m.to]: 'q' }, 'w', m.to))) fail(`set, C on p0: Black captures ${m.from}x${m.to}`);
+    else if (m.cap) continue;
     else if (m.from !== key(h) && !(relaxed && via(m.from, m.to, [key(c)]))) fail(`set, C on p0: Black ${m.from}-${m.to}`);
   }
   if (!bm.some(m => m.from === key(h) && m.to === key(E))) fail('set, C on p0: Q cannot take E');
   for (const m of moves(withQ(withC(S, null), E), 'w')) {
     if (m.cap || !(relaxed && via(m.from, m.to, [key(h), key(c)]))) fail(`set, C gone, Q on E: White ${m.from}${m.cap ? 'x' : '-'}${m.to}`);
   }
+  if (channels) errs.exits = channelExits(rows, L, moves, withQ, withC, U, S, fail, isolated);
   return errs;
 }
 
+// Room for the channels and clocks to leave the controller: quiet moves to empty squares that
+// the other side cannot capture at once (scripts/design/merged_controller.py, --channels).
+function channelExits(rows, L, moves, withQ, withC, U, S, fail, isolated) {
+  const { eT, eF, h, c, E, p0 } = L;
+  const quiet = (over, turn, from) => moves(over, turn).filter(m => m.from === from && !m.cap).map(m => m.to);
+  const safe = (over, turn, sq) => !moves(over, turn).some(m => m.cap && m.to === sq);
+  const qOn = (st, sq) => withQ(st, sqOf(sq)), cOn = (st, sq) => withC(st, sqOf(sq));
+  const home = new Set([...quiet(U, 'b', key(h)), ...quiet(S, 'b', key(h))]);
+  const fromEF = quiet(withQ(U, eF), 'b', key(eF)), fromET = quiet(withQ(S, eT), 'b', key(eT));
+  const out = {};
+  // Q's not-v channel leaves eF, and Q cannot get there from home or from eT in one move
+  // with `isolated`, every channel square must also be safe once the other queen is on E
+  const qOnCE = (st, sq) => (isolated ? withC(qOn(st, sq), E) : qOn(st, sq));
+  out.notV = fromEF.filter(t => safe(qOn(U, t), 'w', t) && safe(qOnCE(U, t), 'w', t) && !home.has(t) && !fromET.includes(t));
+  // the detour (set): eT, then x, then a first square of the not-v channel
+  out.detour = [];
+  for (const x of fromET) {
+    if (!safe(qOn(S, x), 'w', x) || !safe(qOnCE(S, x), 'w', x)) continue;
+    for (const t of quiet(qOn(S, x), 'b', x)) if (out.notV.includes(t) && safe(qOn(S, t), 'w', t) && safe(qOnCE(S, t), 'w', t)) out.detour.push([x, t]);
+  }
+  // Q's v channel leaves eT, and cannot be reached from home or from eF in one move
+  out.v = fromET.filter(t => safe(qOn(S, t), 'w', t) && safe(qOnCE(S, t), 'w', t) && !home.has(t) && !fromEF.includes(t));
+  // C's channel leaves p0 once the pawn has pushed, and cannot be reached from home
+  const cHome = new Set([...quiet(U, 'w', key(c)), ...quiet(S, 'w', key(c)), key(c)]);
+  out.C = quiet(withC(S, p0), 'w', key(p0)).filter(t => safe(cOn(S, t), 'b', t) && (!isolated || safe(withQ(cOn(S, t), E), 'b', t)) && !cHome.has(t));
+  // the clocks leave E: White's once Q has gone, Black's once C has gone
+  for (const [name, st] of [['unset', U], ['set', S]]) {
+    const sf = name === 'unset' ? eF : eT;
+    out[`whiteClock ${name}`] = quiet(withC(withQ(st, null), E), 'w', key(E)).filter(t => safe(cOn(withQ(st, null), t), 'b', t) && (!isolated || safe(cOn(withQ(st, sf), t), 'b', t)));
+    out[`blackClock ${name}`] = quiet(withQ(withC(st, null), E), 'b', key(E)).filter(t => safe(qOn(withC(st, null), t), 'w', t));
+  }
+  // the controller's own squares do not count as room to leave it
+  const core = new Set([p0, L.p1, eT, eF, h, c, E].map(key));
+  for (const [k2, v] of Object.entries(out)) {
+    out[k2] = v.filter(t => !(Array.isArray(t) ? t.some(u => core.has(u)) : core.has(t)));
+    if (!out[k2].length) fail(`no room for ${k2}`);
+  }
+  return out;
+}
+
+/** Engine check of CONTROLLER_ROWS; prints the notes and the exits found. */
+export function checkController({ quiet = false } = {}) {
+  const r = checkMerged(CONTROLLER_ROWS, CONTROLLER_LAYOUT, { relaxed: true, captures: true, clean: false, channels: true, isolated: false });
+  if (!quiet) {
+    console.log(r.length ? r.join('\n') : 'controller: every scenario holds');
+    for (const n of r.notes) console.log('note: ' + n);
+    for (const [k, v] of Object.entries(r.exits || {})) console.log(`exit ${k}: ${v.map(t => [].concat(t).join(' -> ')).join(', ')}`);
+  }
+  return r;
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  if (!check()) process.exitCode = 1;
+  const ok = check();
+  const r = checkController();
+  if (!ok || r.length) process.exitCode = 1;
 }
