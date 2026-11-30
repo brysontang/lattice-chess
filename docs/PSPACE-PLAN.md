@@ -78,7 +78,7 @@ Options 2 and 3 together need crossings of two walks, one of which may already h
 
 ## Milestones
 
-1. **The choice chain** (phase 1). One tile, a White choice and a Black choice joined by forced moves, that repeats: at every step exactly the intended moves are legal. Prove it in Lean for any number of tiles. *Status: forced walks exist (king and pawn), but turns, forks and choices could not be made fully forced; see "Where the fully forced design stops".*
+1. **The choice chain** (phase 1). One tile, a White choice and a Black choice joined by forced moves, that repeats: at every step exactly the intended moves are legal. Prove it in Lean for any number of tiles. *Status: forced walks exist (king and pawn), but a fully forced design stops short (see "Where the fully forced design stops"). In the second design, the chooser's exit control is found and engine-checked; its clock is next (see "The chooser, second design").*
 2. **Freezing and release** of the literal queens.
 3. **Crossings and altars**, each proved at every size (the padding theorem carries them to every board).
 4. **Phase 2**: Black mates first if and only if some clause is false.
@@ -116,9 +116,38 @@ Letting White keep the spare move ("White may have extra moves that cannot help 
 
 **The pawn walk.** A black pawn can be the walker. It walks down an anti-diagonal capturing white rooks, and the white pawn under each square it leaves pushes in. No checks are needed, because Black has no other movable piece. Both sides have exactly one legal move until the rooks run out ([`walk.mjs`](../scripts/gadgets/walk.mjs), checked at sizes 8 to 32). Its forks come for free, since a pawn can capture either way. A black walker can also hand over to a white pawn waiting diagonally below its last square, which then walks up. But all of its walks keep the white wall above, so the path still never folds back.
 
+## The chooser, second design
+
+The plan now follows Fraenkel and Lichtenstein: chess simulates the game G₃, and `G3.lean` already reduces QBF to short G₃ games. In their construction, each variable has a Boolean controller:
+- a rook whose two positions are the variable's two values;
+- a queen of each colour, which carries the variable's literals to the terms of the LOSE formulas when a player attacks;
+- clock channels that punish a player who does anything but flip a variable.
+
+**Variables as flip pawns.** Here a variable is a pawn that may push once; the push sets the variable. In the G₃ games built by `encode`, every flip other than the intended one loses on the spot. So forbidding flips back to false cannot change who wins, though that still needs a short lemma in `G3.lean`. A pawn has only its two positions, so the rook's illegal stops in Fraenkel and Lichtenstein's analysis never arise. Its push also resets the fifty-move counter.
+
+**Exit control, found and checked.** A literal queen has two exits, one per value of its variable, and the flip pawn makes exactly one of them safe:
+- for an opposite-coloured queen, the pawn guards the other exit;
+- for a same-coloured queen, it would block the other exit (not yet built).
+
+[`controller.mjs`](../scripts/gadgets/controller.mjs) holds the first case: a white flip pawn and a black queen on a 12×12 board. The walls were found with z3 ([`scripts/design/`](../scripts/design/)), and the engine checks all eight scenarios exactly:
+- queen at home: Black's only moves are the two exits, and White's only move is the flip (none once the variable is set);
+- queen on an exit: White can capture it on the guarded exit and only there.
+
+**Deviations so far.** While the queen is at home, every legal move is listed above. Stopping on the guarded exit loses the queen. After a safe exit, Black has started an attack, and these extra Black moves appear:
+- the queen can return home or step to the other exit;
+- it can step in front of the unpushed flip pawn, or capture the pushed one;
+- the pawn above its home can push into it.
+
+In Fraenkel and Lichtenstein's design such moves only matter inside an attack, where the clocks decide the outcome. So they wait on the clock.
+
+**The clock, next.** In Fraenkel and Lichtenstein's controller, the opponent's queen guards the entry square of the owner's clock channel while at home. That channel is the owner's quick route to mate. If the owner's queen enters early, it is captured. Once the opponent's queen leaves to attack, the entry is free and the owner's clock queen can race. The same z3 tool can place these squares: add the clock queen, its entry square and the scenarios above, and re-check with the engine.
+
 ## Next steps
 
-The recommendation is to stop pursuing total forcing and change the plan:
-1. Carry information with long-range pieces (sliders in channels), as Fraenkel and Lichtenstein do. The walks stay useful as forced transport and clocks.
-2. Design each gadget so that every deviation loses within a few moves. That way each deviation case in the Lean proof is a small, local fact, proved like the switch was.
-3. Defer a Lean proof of the walks until the new design shows which of them it uses.
+1. Add the clock to the chooser (above), and the same-coloured case of exit control.
+2. Prove the lemma that `encode`'s games keep their value when variables can only be set.
+3. Build the rest of the machine gadget by gadget with the z3 tool, checking each with the engine:
+   - literal channels with one-way switches (the switch is already proved);
+   - term channels with crossings;
+   - altars, delay lines and the final mating channels.
+4. Keep each deviation a small local fact where possible. Where only a race can settle it, use race lemmas like `RaceFamily.lean`.

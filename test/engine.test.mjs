@@ -12,6 +12,7 @@ import { check as checkSwitch } from '../scripts/gadgets/switch.mjs';
 import { checkSize as checkSnakeSize, checkSearch as checkSnakeSearch, startRows as snakeStartRows }
   from '../scripts/gadgets/snake.mjs';
 import { check as checkWalk } from '../scripts/gadgets/walk.mjs';
+import { check as checkController } from '../scripts/gadgets/controller.mjs';
 import { readFileSync } from 'node:fs';
 import { FIGURES } from '../scripts/figures.mjs';
 
@@ -304,6 +305,11 @@ test('Long forced wins: the knight snake of lean/LatticeChess/KnightSnake.lean m
 test('PSPACE plan: the check walk is a forced mate with exactly one legal move at every ply', () => {
   // a black king driven up a diagonal by checking pawn pushes (docs/PSPACE-PLAN.md)
   assert.equal(checkWalk({ quiet: true }), true);
+});
+
+test('PSPACE plan: the chooser\'s exit control has exactly the intended moves in every scenario', () => {
+  // flip pawn unset/set x queen at home or on either exit (docs/PSPACE-PLAN.md, "The chooser")
+  assert.equal(checkController({ quiet: true }), true);
 });
 
 test('Docs figures are drawn from the current gadget boards (run `npm run figures` after changing a builder)', () => {
