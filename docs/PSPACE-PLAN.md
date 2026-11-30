@@ -140,15 +140,37 @@ The plan now follows Fraenkel and Lichtenstein: chess simulates the game G₃, a
 
 In Fraenkel and Lichtenstein's design such moves only matter inside an attack, where the clocks decide the outcome. So they wait on the clock.
 
-**The clock, next.** In Fraenkel and Lichtenstein's controller, the opponent's queen guards the entry square of the owner's clock channel while at home. That channel is the owner's quick route to mate. If the owner's queen enters early, it is captured. Once the opponent's queen leaves to attack, the entry is free and the owner's clock queen can race. The same z3 tool can place these squares: add the clock queen, its entry square and the scenarios above, and re-check with the engine.
+**A released clock queen always has extra moves.** Fraenkel and Lichtenstein's opponent queen guards the clock queen's entry square G from its home h. Either G is next to h, or the guarding queen sees G across empty squares. Once the guard has left, a clock queen on G can step onto h in the first case, or onto the empty square next to G in the second. So no design leaves a released clock queen with only its clock move. z3 confirmed this on eight layouts ([`half_controller.py`](../scripts/design/half_controller.py)) before the reason was clear. Fraenkel and Lichtenstein accept these moves: a released queen that wanders only costs its own side tempo, and channel corners guarded by the other side's pawns stop it from following the attacker.
 
-One constraint is already clear. To guard the entry from home, the queen must stand next to it or see it along an empty line. Either way it can also move there, so it has more than its two exits. The clock therefore needs the queen to have extra moves at home, each of which loses it at once to a white capture. Losing a literal queen can only hurt Black, and each such case is a one-move local fact. The z3 model needs one scenario per extra square to require that capture.
+**The merged controller.** As in their design, each queen of a controller has two jobs. For a White variable v:
+- the black queen Q carries v's literal into Black's attack on W-LOSE, with exits by guarding (above);
+- the white queen C carries "v is set" into White's attack on B-LOSE. Its exit is the flip pawn's square p0, uncovered when the pawn pushes: same-coloured exit control by blocking;
+- both queens attack one clock square E. When one queen leaves to attack, the other steps onto E and runs its side's clock from there. A queen that steps onto E early is captured by the other, which then runs its own clock with a head start; a clock is never slower than an attack, so that race is won.
 
-The release cannot be a white pawn stepping into the queen's empty home either. With one flip pawn, the exits must lie on the file below the home square. Any other placement puts the pawn's push square next to the home, where the queen attacks the pawn.
+**Which exits `encode` needs.**
+
+| formula (attacker) | literals of White's variables | literals of Black's variables |
+|---|---|---|
+| W-LOSE (Black) | both signs: Q, exits by guarding | positive, plus negative for c_{n−1}, d_{n−1}: Black's same-coloured queen |
+| B-LOSE (White) | positive only: C, one exit by blocking | both signs: White's queen in Black's controller, by guarding |
+
+So a same-coloured queen needs two exits only in Black's last two controllers.
+
+**The detour.** In the set-only game White can still falsify a negative literal (v, false) during Black's attack, by pushing v's pawn before that queen has left. Fraenkel and Lichtenstein's detour route lets the queen reach the old value's channel one move later, which costs Black exactly the tempo White spent. Here the detour can branch off the v-exit: from eT one step into the first segment of the not-v channel. Positive literals need no detour, because a variable cannot be unset.
+
+**Layouts.** [`controller_layouts.py`](../scripts/design/controller_layouts.py) enumerates the core squares with the pawn's two guarded squares as Q's exits, C's exit on p0 and E seen by both, and rejects layouts that fail for every filling of the walls. Two rules do most of the work:
+- a square both queens see at home must stay empty, since any piece there could be captured by one of them;
+- every square a queen can reach at home, except its safe exit, must be capturable at once by the other side. Any other piece attacking an empty square could also move there, so the capturer must be the other queen or a frozen enemy pawn.
+
+Up to two extra stops per line, nothing survives; with three, one layout and its mirror image do: Q three squares below its exits on the same file, C directly under the pawn, and E beside Q, which C sees diagonally through Q's first stop. C then attacks every square on Q's file below the exits. With a black rook in place of the queen, compact layouts exist with one extra stop, but rook channels cannot run sideways through pawn walls, so queens stay.
+
+A pawn cannot release the clock either, by stepping into the queen's empty home. With one flip pawn, the exits must lie on the file beside the pawn. Any other placement puts the pawn's push square next to the home, where the queen attacks the pawn.
+
+**Status.** The walls for this layout are being searched with [`merged_controller.py`](../scripts/design/merged_controller.py). `checkMerged` in [`controller.mjs`](../scripts/gadgets/controller.mjs) re-checks a found board with the engine. It also requires every stray queen to be lost to a capture that cannot be answered by recapturing.
 
 ## Next steps
 
-1. Add the clock to the chooser (above), and the same-coloured case of exit control.
+1. Finish the merged controller (above): walls, engine check, and room for the channels and clocks to leave it. Black's controllers are its mirror image (rotate the board and swap colours); Black's last two need a second exit for the same-coloured queen.
 2. ~~Prove the lemma that `encode`'s games keep their value when variables can only be set.~~ Done: `encodeS_correct` in `G3.lean`.
 3. Build the rest of the machine gadget by gadget with the z3 tool, checking each with the engine:
    - literal channels with one-way switches (the switch is already proved);

@@ -100,6 +100,37 @@ class Gadget:
                         k += 1
         return out
 
+    def attacks(self, over, side, sq):
+        """Condition: some piece of `side` attacks sq (a pawn diagonally forward). The same as
+        `side` capturing on sq when sq holds an enemy piece, with much smaller formulas."""
+        P, Nn, Bb, Rr, Qq = ('P', 'N', 'B', 'R', 'Q') if side == 'w' else ('p', 'n', 'b', 'r', 'q')
+        conds = []
+        back = -1 if side == 'w' else 1
+        for dx in (-1, 1):
+            s = (sq[0] + dx, sq[1] + back)
+            if self.on(s):
+                conds.append(self.mk(self.is_(self.content(s, over), [CODE[P]])))
+        for dx, dy in KN:
+            s = (sq[0] + dx, sq[1] + dy)
+            if self.on(s):
+                conds.append(self.mk(self.is_(self.content(s, over), [CODE[Nn]])))
+        for dirs, kinds in ((ORTH, (Rr, Qq)), (DIAG, (Bb, Qq))):
+            for dx, dy in dirs:
+                path, k = [], 1
+                while True:
+                    s = (sq[0] + k * dx, sq[1] + k * dy)
+                    if not self.on(s):
+                        break
+                    tc = self.content(s, over)
+                    clear = And([self.mk(self.empty(q, over)) for q in path]) if path else True
+                    conds.append(And(clear, self.mk(self.is_(tc, [CODE[x] for x in kinds]))))
+                    if isinstance(tc, int) and tc != 0:
+                        break  # a fixed piece blocks the rest of the line
+                    path.append(s)
+                    k += 1
+        conds = [c for c in conds if c is not False]
+        return Or(conds) if conds else False
+
     @staticmethod
     def mk(b):
         return b if not isinstance(b, bool) else (True if b else False)

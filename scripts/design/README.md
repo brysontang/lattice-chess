@@ -7,6 +7,11 @@ and need Python 3 with `pip install z3-solver`. The JS engine and `npm test` do 
   moves are written as formulas over those variables, and the solver must make them exactly the
   intended moves.
 - `exit_control.py`: the chooser's exit control (`scripts/gadgets/controller.mjs`).
+- `controller_layouts.py`: lists the core layouts a merged Boolean controller can have, by
+  necessary conditions alone (no z3). It is fast; run it before spending solver time.
+- `merged_controller.py`: the walls of a merged controller for one of those layouts; `--channels`
+  also leaves room for the literal channels, the detour and both clocks to leave it.
+- `half_controller.py`: a record of a failed design, a clock queen with only its clock move.
 
 The model leaves out kings, double pushes, promotions and adaptive knights, so keep gadgets away
 from all of these. The JS engine is the ground truth: every board found here is re-checked by its

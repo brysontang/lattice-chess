@@ -1,0 +1,183 @@
+"""List the core layouts a merged Boolean controller can have (no z3 needed).
+
+The flip pawn F stands on p0 and pushes once to p1 = p0 + (0,1); the square above p1 holds a
+blocker, so that F cannot push twice. The black carrier Q at home h has exits eT (guarded by F on
+p0, safe once F is on p1) and eF (the reverse). The white carrier C at home c has its exit on p0,
+which F uncovers by pushing. Both carriers attack the clock square E (mode E), or Q guards C's
+clock entry G and C guards Q's clock entry H (mode GH). Each carrier reaches each of its squares
+along a line with at most `--stops` empty squares on the way (extra stops).
+
+A layout is rejected when some requirement fails for every filling of the walls. A line counts as
+open when every square strictly between its ends must be empty:
+- the carriers never see each other or the flip pawn, and C never sees Q's safe exit;
+- Q on its safe exit sees neither C's clock square nor C (its home now empty);
+- in the set state, Q does not see C's exit p0, and C there does not see Q's clock square;
+- closure: at home neither carrier may capture, so a square both see must stay empty. That opens
+  more lines, so repeat until stable; reject if the blocker, F or a home must empty;
+- the capture rule: every empty square a carrier sees at home, except its safe exit, must be
+  capturable at once by the other side. Any other piece that attacks an empty square could also
+  move there, so the capturer must be the other carrier or an enemy pawn (the flip pawn counts)
+  whose push square is filled and which the carrier does not see.
+
+Coordinates are relative to p0 = (0,0); merged_controller.py takes them as they are printed.
+
+    python3 scripts/design/controller_layouts.py [--stops 3] [--box 5] [--kinds qq] [--mode E]
+
+`--kinds` gives the black and white carriers' pieces: q (queen), r (rook) or b (bishop).
+With the defaults, two layouts survive, mirror images of each other.
+"""
+import argparse
+import itertools
+
+ap = argparse.ArgumentParser()
+ap.add_argument('--stops', type=int, default=3)
+ap.add_argument('--box', type=int, default=5)
+ap.add_argument('--kinds', default='qq')
+ap.add_argument('--mode', default='E', choices=['E', 'GH'])
+A = ap.parse_args()
+
+DIRS = [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)]
+KIND = {'q': DIRS, 'r': DIRS[:4], 'b': DIRS[4:]}
+QD, CD = KIND[A.kinds[0]], KIND[A.kinds[1]]
+P0, P1, BLK = (0, 0), (0, 1), (0, 2)
+R = A.box
+BOX = set(itertools.product(range(-R - 1, R + 2), range(-R - 1, R + 4)))
+
+
+def sign(v):
+    return (v > 0) - (v < 0)
+
+
+def line(a, b, dirs):
+    """Squares strictly between a and b if b lies on one of a's lines in `dirs`, else None."""
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    if (dx, dy) == (0, 0) or (dx and dy and abs(dx) != abs(dy)) or (sign(dx), sign(dy)) not in dirs:
+        return None
+    n = max(abs(dx), abs(dy))
+    return [(a[0] + i * sign(dx), a[1] + i * sign(dy)) for i in range(1, n)]
+
+
+def sees(a, b, empty, dirs):
+    m = line(a, b, dirs)
+    return m is not None and all(x in empty for x in m)
+
+
+def attacked(q, empty, dirs):
+    out = set()
+    for dx, dy in dirs:
+        s = (q[0] + dx, q[1] + dy)
+        while s in BOX:
+            out.add(s)
+            if s not in empty:
+                break
+            s = (s[0] + dx, s[1] + dy)
+    return out
+
+
+def closure(h, c, empty, keep):
+    empty = set(empty)
+    while True:
+        both = (attacked(h, empty, QD) & attacked(c, empty, CD)) - empty
+        if both & keep:
+            return None
+        if not both:
+            return empty
+        empty |= both
+
+
+def pawn_guard(t, white, empty, enemy, enemy_dirs, f, homes):
+    """A pawn (white: from below, black: from above) can take on t, frozen and unseen by `enemy`."""
+    dy = -1 if white else 1
+    for dx in (-1, 1):
+        w = (t[0] + dx, t[1] + dy)
+        if white and w == f:
+            return True
+        if w in empty or w in (P0, P1, BLK) or w in homes:
+            continue
+        if (w[0], w[1] - dy) in empty or w in attacked(enemy, empty, enemy_dirs):
+            continue
+        return True
+    return False
+
+
+def problems(eT, eF, h, c, clk, stops):
+    why = []
+    for st in ('unset', 'set'):
+        f, other = (P0, P1) if st == 'unset' else (P1, P0)
+        safe = eF if st == 'unset' else eT
+        empty = closure(h, c, {eT, eF, other} | set(clk.values()) | stops, {BLK, f, h, c})
+        if empty is None:
+            return [f'{st}: a square both carriers see cannot be left empty']
+        if sees(h, c, empty, QD) or sees(c, h, empty, CD): why.append(f'{st}: carriers see each other')
+        if sees(h, f, empty, QD): why.append(f'{st}: Q sees the flip pawn')
+        if sees(c, safe, empty, CD): why.append(f'{st}: C sees the safe exit')
+        for t in attacked(h, empty, QD) & empty:
+            if t != safe and t not in attacked(c, empty, CD) and \
+                    not pawn_guard(t, True, empty, h, QD, f, (h, c)):
+                why.append(f'{st}: Q can stop on {t} unpunished'); break
+        for t in attacked(c, empty, CD) & empty:
+            if not (st == 'set' and t == P0) and t not in attacked(h, empty, QD) and \
+                    not pawn_guard(t, False, empty, c, CD, None, (h, c)):
+                why.append(f'{st}: C can stop on {t} unpunished'); break
+        ce = clk.get('E', clk.get('G'))
+        if sees(safe, ce, empty | {h}, QD): why.append(f'{st}: Q on its exit sees C\'s clock square')
+        if sees(safe, c, empty | {h}, QD) or sees(c, safe, empty | {h}, CD): why.append(f'{st}: Q on its exit sees C')
+        if st == 'set':
+            qe = clk.get('E', clk.get('H'))
+            if sees(h, P0, empty | {c}, QD): why.append('set: Q sees C\'s exit')
+            if sees(P0, qe, (empty | {c}) - {P0}, CD): why.append('set: C on its exit sees Q\'s clock square')
+    return why
+
+
+def short(m):
+    return m is not None and len(m) <= A.stops
+
+
+def layouts():
+    rng = list(itertools.product(range(-R, R + 1), range(-R, R + 3)))
+    for eT, eF in [((1, 1), (1, 2)), ((-1, 1), (-1, 2)), ((1, 1), (-1, 2)), ((-1, 1), (1, 2))]:
+        for h in rng:
+            if h in (P0, P1, BLK, (1, 1), (-1, 1), (1, 2), (-1, 2)):
+                continue
+            mT, mF = line(h, eT, QD), line(h, eF, QD)
+            if mT is None or mF is None:
+                continue
+            sQ = (set(mT) | set(mF)) - {eT, eF}
+            if len(sQ) > A.stops or sQ & {P0, P1, BLK}:
+                continue
+            for c in rng:
+                mX = line(c, P0, CD)
+                if c in (P0, P1, BLK, eT, eF, h) or c in sQ or not short(mX) or set(mX) & {P1, BLK, h, eT, eF}:
+                    continue
+                base = sQ | set(mX)
+                if A.mode == 'E':
+                    for E in rng:
+                        a, b = line(h, E, QD), line(c, E, CD)
+                        if E in (P0, P1, BLK, eT, eF, h, c) or E in base or not short(a) or not short(b):
+                            continue
+                        st = base | set(a) | set(b)
+                        if not st & {P0, P1, BLK, h, c}:
+                            yield eT, eF, h, c, {'E': E}, st
+                else:
+                    for G in rng:
+                        a, b = line(h, G, QD), line(c, G, CD)
+                        if G in (P0, P1, BLK, eT, eF, h, c) or G in base or not short(a) or not short(b):
+                            continue
+                        for H in rng:
+                            a2, b2 = line(c, H, CD), line(h, H, QD)
+                            if H in (P0, P1, BLK, eT, eF, h, c, G) or H in base or not short(a2) or not short(b2):
+                                continue
+                            st = base | set(a) | set(b) | set(a2) | set(b2)
+                            if not st & {P0, P1, BLK, h, c, G, H}:
+                                yield eT, eF, h, c, {'G': G, 'H': H}, st
+
+
+if __name__ == '__main__':
+    n, good = 0, []
+    for eT, eF, h, c, clk, st in layouts():
+        n += 1
+        if not problems(eT, eF, h, c, clk, st):
+            good.append((eT, eF, h, c, clk, sorted(st)))
+    print(f'{n} layouts, {len(good)} survive')
+    for eT, eF, h, c, clk, st in good:
+        print(f'  h={h} c={c} ' + ' '.join(f'{k}={v}' for k, v in clk.items()) + f'  (eT={eT} eF={eF}, stops {st})')
