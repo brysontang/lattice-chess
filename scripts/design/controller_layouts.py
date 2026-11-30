@@ -90,7 +90,8 @@ def closure(h, c, empty, keep):
 
 
 def pawn_guard(t, white, empty, enemy, enemy_dirs, f, homes):
-    """A pawn (white: from below, black: from above) can take on t, frozen and unseen by `enemy`."""
+    """A pawn (white: from below, black: from above) can take on t, frozen, and unseen by `enemy`
+    unless captures are allowed (then the queen may take the pawn, which the wall recaptures)."""
     dy = -1 if white else 1
     for dx in (-1, 1):
         w = (t[0] + dx, t[1] + dy)
@@ -98,7 +99,10 @@ def pawn_guard(t, white, empty, enemy, enemy_dirs, f, homes):
             return True
         if w in empty or w in (P0, P1, BLK) or w in homes:
             continue
-        if (w[0], w[1] - dy) in empty or w in attacked(enemy, empty, enemy_dirs):
+        if (w[0], w[1] - dy) in empty:
+            continue
+        # unseen by the queen, or (with --captures) seen: the queen may take it and lose itself
+        if w in attacked(enemy, empty, enemy_dirs) and not A.captures:
             continue
         return True
     return False

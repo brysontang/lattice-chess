@@ -24,7 +24,8 @@ Once a queen has left, a queen may still capture, but only where it is taken bac
 
 With --channels, also leave room for the channels and clocks to leave the controller (see the
 second pass at the end); --fix name=x,y pins one of their first stops (n1, x, m1, k1, g1u, g1s,
-h1u, h1s). With --core, an unsat answer names the conflicting requirements.
+h1u, h1s). With --core, an unsat answer names the conflicting requirements; --finecore names them square by
+square.
 With --captures, a queen at home may also capture a wall piece, if the
 other side can then capture it at once (the stray queen is lost, as on any other square).
 
@@ -51,6 +52,7 @@ args = [a for i, a in enumerate(sys.argv[1:], 1) if not a.startswith('--') and s
 RELAXED = '--relaxed' in sys.argv
 CAPTURES = '--captures' in sys.argv
 CLEAN = '--clean' in sys.argv
+FINE = '--finecore' in sys.argv
 rel_h, rel_c, rel_G = (parse(a) for a in args[:3])
 # one clock square E for both queens, or (four squares given) G for C's clock and H for Q's
 rel_H = parse(args[3]) if len(args) > 3 else rel_G
@@ -105,8 +107,10 @@ def groups(over, side):
 GROUPS, GROUP = {}, ['setup']
 
 
-def add(c):
-    GROUPS.setdefault(GROUP[0], []).append(c)
+def add(c, tag=None):
+    """Record a requirement under the current group (with --finecore, split by `tag`)."""
+    name = f'{GROUP[0]} [{tag}]' if FINE and tag else GROUP[0]
+    GROUPS.setdefault(name, []).append(c)
 
 
 def is_opp(over, side, t):
@@ -126,18 +130,18 @@ def takes_clean(over, side, sq):
 def only_from(over, side, allowed):
     for (f, t), e in groups(over, side).items():
         if f not in allowed:
-            add(Not(e))
+            add(Not(e), f'{f} moves')
 
 
 def no_captures(over, side, exempt=()):
     for (f, t), e in groups(over, side).items():
         if t not in exempt:
-            add(Not(And(e, is_opp(over, side, t))))
+            add(Not(And(e, is_opp(over, side, t))), f'{f}x{t}')
 
 
 def can(over, side, f, t):
     e = groups(over, side).get((f, t))
-    add(e if e is not None else False)
+    add(e if e is not None else False, f'{f}-{t}')
 
 
 def cannot_capture(over, side, sq):
@@ -168,12 +172,12 @@ def quiet_only(over, side, allowed, vacated, exempt=(), lose_ok=None):
         if f in lose_ok:
             after = dict(over)
             after[f], after[t] = '.', lose_ok[f]
-            add(Implies(And(e, is_opp(over, side, t)), can_capture(after, other, t)))
+            add(Implies(And(e, is_opp(over, side, t)), can_capture(after, other, t)), f'{f}x{t}')
         else:
-            add(Not(And(e, is_opp(over, side, t))))
+            add(Not(And(e, is_opp(over, side, t))), f'{f}x{t}')
     for (f, t), e in groups(over, side).items():
         if f not in allowed and not (RELAXED and via(f, t, vacated)):
-            add(Not(e))
+            add(Not(e), f'{f} moves')
 
 
 for state, F, safe, guarded in ((UNSET, p0, eF, eT), (SET, p1, eT, eF)):
@@ -189,7 +193,7 @@ for state, F, safe, guarded in ((UNSET, p0, eF, eT), (SET, p1, eT, eF)):
     GROUP[0] = f'{st}: home, a stray Q is captured'
     for (f, t), e in groups(state, 'b').items():
         if f == h and t != safe:
-            add(Implies(e, takes_clean(with_(state, q=t), 'w', t)))
+            add(Implies(e, takes_clean(with_(state, q=t), 'w', t)), f'Q on {t}')
     # home, White to move
     GROUP[0] = f'{st}: home, only C and the pawn move'
     only_from(state, 'w', {c, F})
@@ -206,7 +210,7 @@ for state, F, safe, guarded in ((UNSET, p0, eF, eT), (SET, p1, eT, eF)):
         if f == F:
             add(e if (state is UNSET and t == p1) else Not(e))
         elif f == c and t != exit_:
-            add(Implies(e, takes_clean(with_(state, c=t), 'b', t)))
+            add(Implies(e, takes_clean(with_(state, c=t), 'b', t)), f'C on {t}')
     if state is SET:
         can(state, 'w', c, p0)
     # Q on the guarded exit is captured; on the safe exit it is not, and C may take E
@@ -323,15 +327,17 @@ if '--channels' in sys.argv:
             Not(can_capture(with_(st, c=None, q=t), 'w', t))))
 
 from z3 import Bool as _Bool
+if FINE:
+    S.set('core.minimize', True)
 for name, cs in GROUPS.items():
-    if '--core' in sys.argv:
+    if '--core' in sys.argv or FINE:
         S.assert_and_track(And(cs), _Bool(name))
     else:
         S.add(cs)
 sol = Gd.solve()
 if sol is None:
     print('unsat')
-    if '--core' in sys.argv:
+    if '--core' in sys.argv or FINE:
         print('conflicting requirements:')
         for x in sorted(str(x) for x in S.unsat_core()):
             print('  ' + x)
