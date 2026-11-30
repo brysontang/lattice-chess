@@ -78,7 +78,7 @@ Options 2 and 3 together need crossings of two walks, one of which may already h
 
 ## Milestones
 
-1. **The choice chain** (phase 1). One tile, a White choice and a Black choice joined by forced moves, that repeats: at every step exactly the intended moves are legal. Prove it in Lean for any number of tiles. *Status: forced walks exist (king and pawn), but a fully forced design stops short (see "Where the fully forced design stops"). In the second design, the chooser's exit control is found and engine-checked; its clock is next (see "The chooser, second design").*
+1. **The choice chain** (phase 1). One tile, a White choice and a Black choice joined by forced moves, that repeats: at every step exactly the intended moves are legal. Prove it in Lean for any number of tiles. *Status: forced walks exist (king and pawn), but a fully forced design stops short (see "Where the fully forced design stops"). In the second design, a full controller with both clocks is found and engine-checked, with relaxations; its channels are not yet isolated from the released queen (see "The chooser, second design"). Guarded segments, the building blocks for a larger controller, are built and engine-checked (see "Guarded segments").*
 2. **Freezing and release** of the literal queens.
 3. **Crossings and altars**, each proved at every size (the padding theorem carries them to every board).
 4. **Phase 2**: Black mates first if and only if some clause is false.
@@ -184,9 +184,32 @@ z3's unsat cores ([`merged_controller.py`](../scripts/design/merged_controller.p
 
   Fraenkel and Lichtenstein's controller is much larger. Their clock entry lies far from the literal exits, and their long lines are channel segments guarded by rows of pawns along them, not by the other queen. Far from a queen's home, a row of pawns diagonally beside a line can guard every square on it without the queen seeing the pawns. The next attempt should do the same: a larger controller, built from such guarded segments, with the clock square well away from the exits.
 
+## Guarded segments
+
+[`segment.mjs`](../scripts/gadgets/segment.mjs) builds straight runs of empty squares inside solid pawn walls and checks them with the engine. There are two kinds:
+- **channel:** the run lies in the queen's own wall. The queen moves only along it, and a pawn of the wall attacks every square of it. An enemy queen that stops there is therefore captured, as at Fraenkel and Lichtenstein's corners defended by the owner's pawns.
+- **hostile:** the run starts at the queen's home inside the enemy's wall. Every move the queen can make, along the run or capturing a wall piece, loses it to a capture its side cannot answer. So a long line guards its own squares, without help from the other queen.
+
+Two substitutions keep the walls frozen:
+- a pawn that would push into the run becomes a bishop, as under the race gadget's staircases;
+- in a hostile wall, the two squares diagonally behind the queen's home hold rooks, since a pawn or bishop there would attack the queen.
+
+The engine checks 35 families, each for a black queen and for its white mirror. They cover straight runs of both kinds along a file and both diagonals, of lengths 1 to 5, and five turning channels. Channels can turn between diagonals, or from a diagonal into a file. A file cannot turn into a diagonal beyond it: the bishop over the diagonal's first square would touch the file, and no other piece fits there.
+
+**What this changes for the controller.** In the compact controllers only C could guard Q's stops, and that is what broke channel isolation. Inside a white wall, the wall's own pawns guard every square of Q's file, so C can stand anywhere. What remains are junctions:
+- the core around the flip pawn and the exits;
+- the clock square, where Q's line and C's meet.
+
+**The clock square.** Where a white wall sits on a black one, the two rows along the seam are attacked by no pawn. White pawns attack upward from the white rows, and black pawns downward from the black rows. A clock square on the seam is therefore safe for whichever queen reaches it once the other has left. But one of the two lines into it then has an unguarded square next to it, the one just across the seam from that line's own wall. That square needs a small junction gadget.
+
 ## Next steps
 
-1. Finish the merged controller (above): isolate its channels from the released queen, which probably needs a layout with the clock square away from the exits. Black's controllers are its mirror image (`mirror` in `controller.mjs`: rotate the board and swap colours, checked with the engine). Black's last two need a second exit for the same-coloured queen.
+1. Rebuild the controller from guarded segments (above):
+   - Q sits in White's wall, with a hostile file up to its exits;
+   - C sits in Black's wall;
+   - the clock square lies on the seam between the walls.
+
+   What is left to design is the core around the flip pawn and the exits, and the junction at the clock square. Black's controllers are the mirror image (`mirror` in `controller.mjs`: rotate the board and swap colours, checked with the engine). Black's last two need a second exit for the same-coloured queen.
 2. ~~Prove the lemma that `encode`'s games keep their value when variables can only be set.~~ Done: `encodeS_correct` in `G3.lean`.
 3. Build the rest of the machine gadget by gadget with the z3 tool, checking each with the engine:
    - literal channels with one-way switches (the switch is already proved);

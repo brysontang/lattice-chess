@@ -14,6 +14,7 @@ import { checkSize as checkSnakeSize, checkSearch as checkSnakeSearch, startRows
 import { check as checkWalk } from '../scripts/gadgets/walk.mjs';
 import { check as checkController, checkController as checkMergedController, CONTROLLER_ROWS, mirror, legal }
   from '../scripts/gadgets/controller.mjs';
+import { check as checkSegments } from '../scripts/gadgets/segment.mjs';
 import { readFileSync } from 'node:fs';
 import { FIGURES } from '../scripts/figures.mjs';
 
@@ -321,6 +322,11 @@ test('PSPACE plan: the merged controller meets every requirement, with room for 
   assert.deepEqual(r.notes.map(n => n.split(':')[0] + ':' + n.split(':')[1]).sort(), [
     'set, home: C on 9,6', 'set, home: Q on 9,5', 'unset, home: C on 9,6', 'unset, home: Q on 9,5']);
   for (const [k, v] of Object.entries(r.exits)) assert.ok(v.length > 0, `room for ${k}`);
+});
+
+test('PSPACE plan: guarded segments (channels and hostile lines) behave exactly, for both colours', () => {
+  // straight lines in every pawn-wall direction, lengths 1-5, and turning channels (segment.mjs)
+  assert.equal(checkSegments({ quiet: true }), true);
 });
 
 test('PSPACE plan: mirror() gives the same position from the other side (Black\'s controllers)', () => {
