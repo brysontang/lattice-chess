@@ -3,3 +3,4 @@ node_modules/
 *.olean
 *.ilean
 .lake/
+__pycache__/
