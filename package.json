@@ -11,6 +11,7 @@
     "analyze": "node test/balance.mjs",
     "prove": "cd lean && lake build",
     "crosscheck": "node scripts/export-crosscheck.mjs | (cd lean && lake exe crosscheck)",
-    "crosscheck:quick": "node scripts/export-crosscheck.mjs --quick | (cd lean && lake exe crosscheck)"
+    "crosscheck:quick": "node scripts/export-crosscheck.mjs --quick | (cd lean && lake exe crosscheck)",
+    "figures": "node scripts/figures.mjs"
   }
 }

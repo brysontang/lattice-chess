@@ -49,7 +49,8 @@ npm run crosscheck
 ```text
 ├── DESIGN.md                 # Full mathematical specification & scaling proofs
 ├── docs/
-│   └── COMPLEXITY.md         # PSPACE / EXPTIME analysis of deciding the winner
+│   ├── COMPLEXITY.md         # PSPACE / EXPTIME analysis of deciding the winner
+│   └── figures/              # Gadget diagrams, drawn by scripts/figures.mjs
 ├── lean/                     # Lake project (see lean/README.md)
 │   ├── LatticeChess.lean     # Geometry & balance proofs (34 theorems, 0 sorry)
 │   ├── LatticeChess/
@@ -81,6 +82,7 @@ npm run crosscheck
 │       └── app.js            # Interactive Play Board, Balance Lab, and Piece Atlas UI
 ├── scripts/
 │   ├── export-crosscheck.mjs # Exports engine positions + perft for the Lean cross-check
+│   ├── figures.mjs           # Draws the gadget figures in docs/figures/ from the real boards
 │   └── gadgets/
 │       ├── race.mjs          # Builds and checks the queen-race gadget boards
 │       ├── snake.mjs         # Builds and checks the knight-snake boards (long forced wins)

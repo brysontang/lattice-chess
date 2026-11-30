@@ -12,6 +12,7 @@ import { check as checkSwitch } from '../scripts/gadgets/switch.mjs';
 import { checkSize as checkSnakeSize, checkSearch as checkSnakeSearch, startRows as snakeStartRows }
   from '../scripts/gadgets/snake.mjs';
 import { readFileSync } from 'node:fs';
+import { FIGURES } from '../scripts/figures.mjs';
 
 test('8x8 Exact FIDE Standard Chess Perft (Starting Position, depth 1..4)', () => {
   const game = new ChessGame(8);
@@ -297,4 +298,11 @@ test('Long forced wins: the knight snake of lean/LatticeChess/KnightSnake.lean m
   const block = lean.slice(lean.indexOf('def snake14Rows'), lean.indexOf(']', lean.indexOf('def snake14Rows')));
   const rows = [...block.matchAll(/"([^"]*)"/g)].map(m => m[1]);
   assert.deepEqual(rows, snakeStartRows(14));
+});
+
+test('Docs figures are drawn from the current gadget boards (run `npm run figures` after changing a builder)', () => {
+  for (const [name, make] of Object.entries(FIGURES)) {
+    const onDisk = readFileSync(new URL(`../docs/figures/${name}`, import.meta.url), 'utf8');
+    assert.equal(onDisk, make(), `docs/figures/${name} is stale`);
+  }
 });

@@ -104,6 +104,8 @@ F–L verify their gadgets informally, with figures and a case analysis of devia
 
 The first gadget is built and proved: the queen race, the timing primitive behind F–L's clocks and delay lines. It was first checked by search on fixed boards ([`lean/LatticeChess/Gadgets.lean`](../lean/LatticeChess/Gadgets.lean)), and is now proved for every route length and board size ([`lean/LatticeChess/RaceFamily.lean`](../lean/LatticeChess/RaceFamily.lean)).
 
+![The queen race on 18×18: the white queen climbs a staircase through White's pawn wall to mate the black king in its pocket, while the black queen does the same through Black's wall below.](figures/race.svg)
+
 - **The boards.** Each half of a 16×16 board is a locked wall of one colour: white pawns facing up on top, black pawns facing down below, back to back. Each queen runs a staircase channel through its own colour's wall toward the enemy king's pocket, one move per stair. The boards use the real 16×16 lattice roster.
 - **What the kernel checks.** For seven boards with route lengths $a, b \in \{1, 2, 3\}$, Lean's kernel checks four claims by running the rules (`decide +kernel`, standard axioms only):
   - only the two queens can move (every wall piece and both kings are stuck);
@@ -126,6 +128,8 @@ F–L's argument also needs their other gadgets at every size, and the argument 
 
 A one-way switch lets a black queen through a stretch of White's wall in one direction only; F–L use switches to stop queens running backwards through the network. The switch is built in [`lean/LatticeChess/Switch.lean`](../lean/LatticeChess/Switch.lean), on a 12×12 board with the real roster. [`lean/LatticeChess/SwitchForever.lean`](../lean/LatticeChess/SwitchForever.lean) proves it stays shut forever, and that it works on every board size.
 
+![The one-way switch on 12×12: (a) the black queen gets from A to B in 4 moves; (b) coming back from B it must step onto row 4, the white pawn L steps into the gate, and the two white rooks cover row 4.](figures/switch.svg)
+
 - **Why it needs a trap.** A queen's reachability on a fixed board is symmetric: any slide can be retraced. So a one-way switch cannot come from geometry alone. It needs a reply from White that only becomes available depending on the direction the queen came from.
 - **The mechanism.** The gate square holds a white pawn U, with a second white pawn L directly below it. L is all that blocks two white rooks aimed along the A corridor.
   - **A → B:** the queen comes along the corridor while the rooks are blocked, captures U on the gate, and leaves diagonally, off the rooks' line.
@@ -145,6 +149,8 @@ A one-way switch lets a black queen through a stretch of White's wall in one dir
   - no pawn of the side to move is near a start or promotion rank.
 
   The same kernel check that proves closure also checks these conditions on every position of the closed set. So the switch stays shut forever on every board size (`switch_shut_forever_any_size`), and the forward route works there too (`switch_forward_any_size`).
+
+  ![The 12×12 switch in the corner of a 20×20 board, the rest filled with back-to-back pawn wall.](figures/frame.svg)
 - **JS cross-check** (`scripts/gadgets/switch.mjs`): as part of `npm test`, the engine re-checks the forward route and, against White's strategy, the backward block for 8 moves. Run directly, it also does a full 6-move search for the backward direction (162,294 positions).
 
 ## 5. With the fifty-move rule: PSPACE-hardness
@@ -266,6 +272,8 @@ For comparison, the $N\times N\times N$ cube's God's number is $\Theta(N^2/\log 
 - with the rule, White still forces mate, within $D + m - 2$ moves (one extra move per turn of the route, $m \approx N/6$), and still not in fewer than $D$.
 
 For example, $D = 21$ on 28×28, $D = 657$ on 100×100 and $D = 2909$ on 200×200. The linear queen race gives 9, 45 and 95 on the same boards.
+
+![The knight snake on 40×40: each knight's route zigzags through its own pawn wall in five segments joined by turn cells, ending with a check on the enemy king; each half's reservoir corridor runs up its edge.](figures/snake.svg)
 
 - **The board.** Each half is again a back-to-back pawn wall of one colour. Through it a knight route snakes back and forth: $m$ horizontal segments of $w$ cells, with $w \approx N/2$ and $m \approx N/6$. Within a segment the knight zigzags between two rows, one cell per move. One extra cell joins each segment to the next. The route ends at a cell from which the knight checks the enemy king in its pocket.
   - A bishop stands under every route cell, so no pawn can push into the route. Where a bishop would see the route, under the turn cells and under the first cell of every segment after the first, a knight stands instead.
