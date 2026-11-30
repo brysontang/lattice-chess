@@ -319,6 +319,8 @@ A complete machine-checked result would additionally need:
 
 The switch is done too, in two steps. Shut forever: the positions arising against White's strategy form a closed set, checked by the kernel. Every board size: the padding theorem of [`Frame.lean`](../lean/LatticeChess/Frame.lean) carries a gadget checked on its own small board to every bigger board filled with wall, given local conditions that the kernel checks along the way. The padding theorem applies to any gadget, so the remaining gadgets can be proved on small boards. What it does not give is composition, where gadgets interact through channels instead of sitting in inert wall.
 
+**The construction in progress.** [`PSPACE-PLAN.md`](PSPACE-PLAN.md) tracks the attempt at step 2. That attempt aims at a position where, until every variable is set, each side has only the intended moves: one, or two at a choice. Its first gadget is a check walk in which every move of both sides is forced ([`walk.mjs`](../scripts/gadgets/walk.mjs)). It also records what blocks the next gadgets.
+
 As far as we know, no chess-hardness reduction has been formalized in any proof assistant.
 
 ## References

@@ -11,6 +11,7 @@ import { check as checkQbfEncoding } from '../scripts/gadgets/qbf-g3.mjs';
 import { check as checkSwitch } from '../scripts/gadgets/switch.mjs';
 import { checkSize as checkSnakeSize, checkSearch as checkSnakeSearch, startRows as snakeStartRows }
   from '../scripts/gadgets/snake.mjs';
+import { check as checkWalk } from '../scripts/gadgets/walk.mjs';
 import { readFileSync } from 'node:fs';
 import { FIGURES } from '../scripts/figures.mjs';
 
@@ -298,6 +299,11 @@ test('Long forced wins: the knight snake of lean/LatticeChess/KnightSnake.lean m
   const block = lean.slice(lean.indexOf('def snake14Rows'), lean.indexOf(']', lean.indexOf('def snake14Rows')));
   const rows = [...block.matchAll(/"([^"]*)"/g)].map(m => m[1]);
   assert.deepEqual(rows, snakeStartRows(14));
+});
+
+test('PSPACE plan: the check walk is a forced mate with exactly one legal move at every ply', () => {
+  // a black king driven up a diagonal by checking pawn pushes (docs/PSPACE-PLAN.md)
+  assert.equal(checkWalk({ quiet: true }), true);
 });
 
 test('Docs figures are drawn from the current gadget boards (run `npm run figures` after changing a builder)', () => {

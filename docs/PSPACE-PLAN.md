@@ -1,0 +1,103 @@
+# Plan: a machine-checked PSPACE-hardness proof
+
+This is the working plan for turning Theorem D of [`COMPLEXITY.md`](COMPLEXITY.md) (lattice chess with the fifty-move rule is PSPACE-hard) into a proof checked end to end in Lean. It records the design decisions and what we learned while making them, so the work can continue across sessions.
+
+## Where we are
+
+Machine-checked already:
+
+| Piece | File |
+|---|---|
+| QBF → short $G_3$ games (Theorem D, step 1) | `lean/LatticeChess/G3.lean` |
+| Fifty-move padding (Theorem D, step 4) | `lean/LatticeChess/ForcedWins.lean` |
+| Walls are stuck, at every size | `Walls.lean`, `RaceFamily.lean` |
+| Queen races of every length (timing) | `RaceFamily.lean` |
+| One-way switch, shut forever, every size | `Switch.lean`, `SwitchForever.lean` |
+| Padding: a gadget checked on a small board works on every bigger one | `Frame.lean` |
+| Long forced races under the fifty-move rule (knight snake) | `KnightSnake.lean` |
+
+Missing: **step 2**, a chess position that plays out the formula game, together with the proof that every deviation from the intended play loses. That is the bulk of the work. Its first gadget, a forced walk, exists so far only in JavaScript (below).
+
+## Why step 2 is hard
+
+Fraenkel and Lichtenstein's construction (J. Combin. Theory A 31, 1981) builds, for every $G_3$ instance, a position made of Boolean controllers (a rook whose position is a variable's value), literal channels, one-way switches, channel crossings, altars, delay lines and clock channels. Normal play simulates $G_3$. The proof that nothing else helps is an informal case analysis of "illegal moves" and "backlash" (their §4). A formal proof has to cover every one of those cases, for every formula size. Most of the difficulty is not the gadgets but the **forcing**: making each player choose at the right time, in the right order, without stalling (stalling into a fifty-move draw is a real option for the losing side).
+
+## Approach: make the choice phase completely forced
+
+Instead of transcribing their figures, we design our own construction around one principle:
+
+> Until every variable is set, the side to move has **only** the intended moves: either a single forced move, or, at a choice point, exactly two moves (the two values).
+
+Then the choice phase needs no deviation analysis at all: its game tree *is* the QBF's tree. The values are recorded on the board (which piece was captured, where a pawn landed). After the last choice, the game is decided by one race whose outcome depends only on the recorded values.
+
+**Phase 1 (choices).** A chain of choice gadgets, $x_1, y_1, x_2, \ldots, y_n$, linked by forced moves.
+
+**Phase 2 (evaluation).** There are two candidates. The first is the walk-based one under "Reading the records" below, which keeps everything forced. The second, the first plan, is Fraenkel and Lichtenstein's: one literal queen per variable, frozen until phase 2, then released through the exit that phase 1 chose (the literal made *false*). Black wins if some clause has all its literals false:
+- each literal queen may head for any clause containing its literal (Fraenkel and Lichtenstein's way around fan-out: Black needs only one clause);
+- a clause with $m$ literals has an **altar**: $m$ queens arrive, $m - 1$ are captured, the last passes and mates White (as in their Fig. 5);
+- literal channels cross at **guarded intersections**, where a queen may pass but not stop;
+- White's counter-threat is a slow forced mate, which wins exactly when Black cannot assemble a clause.
+
+Pawns are the natural material for phase 1: they move one way only, so choices are irreversible; their moves reset the fifty-move clock; and their moves are easy to block.
+
+## The check walk (found)
+
+The forced transport now exists: [`scripts/gadgets/walk.mjs`](../scripts/gadgets/walk.mjs). A black king walks up a diagonal through frozen pawn walls, and both sides have exactly one legal move at every ply:
+
+- the king's path holds white pawns ("food"), and below every path square stands a white "release" pawn, held back first by the food and then by the king;
+- when the king steps off a square, that square's release pawn pushes into it and checks the king's new square diagonally;
+- the king's only legal reply is to eat the next food; the square it left stays attacked by the pawn two steps back, so it can never return;
+- around the path, everything is frozen: a solid white pawn wall above-left, the release pawns, and a pawn checkerboard below-right (black where $x + y$ is even), which also defends the release pawns.
+
+Every move is a pawn move or a capture, so the fifty-move counter never runs. Ending the food one square early turns the last release push into mate. The engine confirms a forced mate in $N - 3 - k_0$ moves at every size tried (8 to 32), with no other legal move anywhere. The same walk with colours swapped and the board turned over drives the white king *down*.
+
+## Walls: which pawn patterns are frozen
+
+Pawn walls stay frozen only in a fixed vertical order. Write W for a solid white pawn wall, B for a solid black one and C for the pawn checkerboard. Then:
+
+- W above C above B, and W directly above B, are frozen;
+- C above W, B above C and B above W are not: some pawn always has a capture.
+
+For walls whose colour is constant along each diagonal, the colour may change only once on each parity class of diagonals, white above black. The walk fits this: W above the path, C below it. The cost is that **every change of direction puts C above W** on the inside of the turn, and a pawn-only wall cannot do that. With other pieces it can: a two-row seam works, with an empty square on each black square of the top row and a white bishop under it (row patterns `B P` / `. P`), much like the race gadget's channels. With the seam in place, a turn gets furthest when two of its corner squares are changed: the square diagonally ahead of the corner becomes a defended white pawn, and the seam square next to the corner becomes a white rook. The king then gets round the corner and two squares beyond, all forced. It fails on the next White move, for a reason that holds for every turn. When the king takes its first step after the corner, the release pawn under that step's square pushes up, and the square it leaves lies directly above the last square of the incoming path. That square already holds a white pawn, which can now push again: White has a second move. Exhaustive searches over five to seven corner squares, with every piece type, found no way round this. A turn therefore needs a different release mechanism at its first step, not just a different fill.
+
+## Choices on the walk
+
+- **Black's choice** is a fork: the king can eat either of two foods. Food on a branch that is not taken stays on the board as the record. A small diamond (fork, then merge two squares higher) fails, because a food pawn left on the branch not taken attacks the merge square. Rook food on the branch tips fixes that. Any fork or merge contains a change of direction, though, so it waits on a working turn.
+- **White's choice** cannot come from the walk alone. A king step frees one square, so it releases at most one new White move: the pawn below that square. White's own previous move can release at most one more, such as a second push of the same pawn, the pawn below the square it left, or a new capture. So White has two options only when both of these are fresh. The option not taken must then be disabled by the king's reply, by stepping onto its target square or by capturing its pawn; otherwise it can still be played later. A candidate that satisfies this is a zigzag of the walk with the square above the last release pawn left empty: White may push the next release pawn (check) or push the last one again (no check). In either branch the king's forced reply steps onto the other move's target square. A zigzag is two turns, so this too waits on a working turn.
+- **Handing over to the other king works one way.** When the black king's walk ends, the square it left stays attacked, so it parks safely. If the white king's only exit was guarded by the black king alone, White's only move is then to step out, and the black release pawn behind it starts the mirror-image walk down. A walk only moves one way, though, so the kings cannot meet again for a second hand-over.
+
+## Reading the records
+
+The walk only goes up, so anything recorded in phase 1 lies below the phase-2 walk. There are three ways to read it:
+
+1. **Rays:** a slider whose line is opened or closed by the record. An open line lets its slider move, so this gives up total forcing, unless each slider is pinned, and a king has only eight lines.
+2. **Two walkers:** the white king walks *down* through phase 1, making White's choices as forks of its own walk, and the black king walks *up* through phase 2 to the records. Black's choices in phase 1 are then release choices in the white king's walk, the mirror of White's choice above.
+3. **Fan-out by the walk itself:** each branch of a choice passes through one record cell per occurrence of the literal it falsifies. Phase 2 is then $\forall C$: Black picks a clause, and the black king walks through its literals' cells. A cell is mate unless its literal is false, so White wins exactly when every clause has a true literal. White needs no phase-2 choice at all.
+
+Options 2 and 3 together need crossings of two walks, one of which may already have been walked. That is one more gadget.
+
+## Milestones
+
+1. **The choice chain** (phase 1). One tile, a White choice and a Black choice joined by forced moves, that repeats: at every step exactly the intended moves are legal. Prove it in Lean for any number of tiles. *Status: the forced transport (the check walk) is found and checked with the engine; turns, forks, merges and White's choice all wait on a working turn (see "Walls").*
+2. **Freezing and release** of the literal queens.
+3. **Crossings and altars**, each proved at every size (the padding theorem carries them to every board).
+4. **Phase 2**: Black mates first if and only if some clause is false.
+5. **Assembly**: for every QBF, White wins the constructed position if and only if the QBF is true; then the fifty-move padding of step 4.
+
+## Earlier design notes
+
+Constraints found while designing milestone 1, before the check walk, so they are not rediscovered:
+
+- **A recorder works.** A white pawn $P$ at $(0,0)$ with black rooks at $(\pm 1, 1)$ and a black pawn rammed at $(0,1)$ has exactly the two captures. Black queens at $(\pm 2, 0)$, walled in, are released one at a time: after $P \times (1,1)$ only the right queen can capture $P$ and leave. A queen *adjacent to both* exits cannot work, because a pawn on either exit attacks the squares diagonally ahead of it. The square $(0,2)$ must stay empty, with a black bishop above it (a pawn would push in, and no white piece can stand there without attacking something).
+- **Opposite pawns diagonally adjacent attack each other.** A chooser pawn's capture targets must therefore be non-pawns that do not attack it (rooks and knights work; bishops do not).
+- **Capture chains stay put.** Alternating captures on one square consume the four pawns around it and then stop, and the final position no longer shows who chose what. A chain needs pushes to move on.
+- **Pushes create extra options.** After a pawn pushes into a vacated square, the square it left is empty, so the capturer behind it can often push again. Every relay needs a blocker for that.
+- **Free pieces break the forcing.** A literal queen released during phase 1 gives Black waiting moves, and waiting lets Black see White's next choice before making its own. Queens must stay frozen until phase 2.
+- **Racers as clocks are subtle.** A racer blocked by a player's own chooser forces that player to choose, but whoever can make the other wait gains tempo. Delays have to cost the delayer, which is what Fraenkel and Lichtenstein's two clocks per controller are for.
+- **Checks force replies.** A discovered check that can be answered only by one of two interpositions makes a choice forced and irreversible: the interposer is then pinned. Each check uses up a line to a king, and a king has only eight directions. A long chain would need the kings to walk to fresh ground, round by round.
+
+## Next steps
+
+1. Find a turn: the first step after the corner needs a release that does not leave an empty square above the incoming path (see "Walls" above). The alternatives are walls built from other pieces, or giving up total forcing at turns only, where any deviation loses at once.
+2. From turns, build the fork and the merge (Black's choice) and the zigzag White choice, each checked with the engine as a full game tree.
+3. Prove the check walk in Lean at every size, as for the knight snake: every position on the walk has exactly one legal move, and the last push mates.
