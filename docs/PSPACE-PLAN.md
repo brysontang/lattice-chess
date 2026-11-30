@@ -78,7 +78,7 @@ Options 2 and 3 together need crossings of two walks, one of which may already h
 
 ## Milestones
 
-1. **The choice chain** (phase 1). One tile, a White choice and a Black choice joined by forced moves, that repeats: at every step exactly the intended moves are legal. Prove it in Lean for any number of tiles. *Status: the forced transport (the check walk) is found and checked with the engine; turns, forks, merges and White's choice all wait on a working turn (see "Walls").*
+1. **The choice chain** (phase 1). One tile, a White choice and a Black choice joined by forced moves, that repeats: at every step exactly the intended moves are legal. Prove it in Lean for any number of tiles. *Status: forced walks exist (king and pawn), but turns, forks and choices could not be made fully forced; see "Where the fully forced design stops".*
 2. **Freezing and release** of the literal queens.
 3. **Crossings and altars**, each proved at every size (the padding theorem carries them to every board).
 4. **Phase 2**: Black mates first if and only if some clause is false.
@@ -96,16 +96,29 @@ Constraints found while designing milestone 1, before the check walk, so they ar
 - **Racers as clocks are subtle.** A racer blocked by a player's own chooser forces that player to choose, but whoever can make the other wait gains tempo. Delays have to cost the delayer, which is what Fraenkel and Lichtenstein's two clocks per controller are for.
 - **Checks force replies.** A discovered check that can be answered only by one of two interpositions makes a choice forced and irreversible: the interposer is then pinned. Each check uses up a line to a king, and a king has only eight directions. A long chain would need the kings to walk to fresh ground, round by round.
 
-## A possible relaxation
+## Where the fully forced design stops
 
-The checks are not what drives the king. On the walk, every other square around it is blocked or attacked, so it has one legal move even when White does not check it. The release pushes keep the square behind the king attacked and give White a move on every turn. This suggests a weaker principle that is still easy to prove:
+Three results, together, make a fully forced design out of pawn walls look like a dead end.
 
-> Black always has only the intended moves. White has the intended moves, plus possibly moves that cannot help White, for example ones that stalemate Black at once.
+**Black never sits above white.** Exhaustive search finds no seam of one to three rows, with any pieces, that lets a solid black pawn wall sit directly above a solid white one. A checkerboard can sit above white, with the bishop seam above.
 
-For "White wins if the formula is true", White simply never plays the extra moves. For "White does not win if it is false", each extra move needs a short local proof that it ends in a draw. The spare push at a turn is such an extra move. Whether it can always be made harmless (stalemating, or letting the king reach a safe pocket) is the next thing to check.
+**A walk that never folds back cannot encode a formula.** A walk is the boundary between a white wall above it and black or checkerboard below it. A walk that came back over its own earlier part would need black or checkerboard above white in between. The king walk only goes up, and the pawn walk (below) only moves one way sideways. Moves are local, so everything ahead of the walker is untouched by earlier choices. The rest of the game then depends only on where the walker is, and working backwards along the walk solves it in polynomial time. Such a construction cannot be PSPACE-hard unless P = PSPACE. It needs either long-range pieces or folds.
+
+**Folds need turns, and turns have a spare move.** At every turn tried, the first square after the corner lies next to a square the walk emptied just before:
+- in the king walk, directly above the incoming path;
+- in the pawn walk, directly below the first outgoing square.
+
+So the white pawn already there gets a spare push. For the king walk, a case analysis of the two squares by the inner corner shows that no fill works:
+- whatever stands on the second square either guards a path square, or later slides into a square the walk empties;
+- removing a release to absorb the spare push moves the problem onto those seam squares.
+
+Letting White keep the spare move ("White may have extra moves that cannot help it") does not work either. Once White skips a release, the king can step back out of the walk, and a search of every White move finds Black with real choices within two moves.
+
+**The pawn walk.** A black pawn can be the walker. It walks down an anti-diagonal capturing white rooks, and the white pawn under each square it leaves pushes in. No checks are needed, because Black has no other movable piece. Both sides have exactly one legal move until the rooks run out ([`walk.mjs`](../scripts/gadgets/walk.mjs), checked at sizes 8 to 32). Its forks come for free, since a pawn can capture either way. A black walker can also hand over to a white pawn waiting diagonally below its last square, which then walks up. But all of its walks keep the white wall above, so the path still never folds back.
 
 ## Next steps
 
-1. Find a turn: the first step after the corner needs a release that does not leave an empty square above the incoming path (see "Walls" above). Failing that, use the relaxation above at turns only: give the spare push a forced draw for Black.
-2. From turns, build the fork and the merge (Black's choice) and the zigzag White choice, each checked with the engine as a full game tree.
-3. Prove the check walk in Lean at every size, as for the knight snake: every position on the walk has exactly one legal move, and the last push mates.
+The recommendation is to stop pursuing total forcing and change the plan:
+1. Carry information with long-range pieces (sliders in channels), as Fraenkel and Lichtenstein do. The walks stay useful as forced transport and clocks.
+2. Design each gadget so that every deviation loses within a few moves. That way each deviation case in the Lean proof is a small, local fact, proved like the switch was.
+3. Defer a Lean proof of the walks until the new design shows which of them it uses.

@@ -19,6 +19,12 @@
  * Every move is a capture or a pawn move, so the fifty-move counter never runs. The walk ends
  * at the square (e, e): there the next square holds a defended white pawn instead of food,
  * and the last release push is mate. See docs/PSPACE-PLAN.md.
+ *
+ * The pawn walk (`buildPawnWalk`) is the same idea with a black pawn as the walker: it walks down
+ * the anti-diagonal s = x + y = N - 1 capturing white rooks, and the white pawn under each square
+ * it leaves pushes into it. No checks are needed: Black has no other movable piece. Layers by s:
+ * white pawns above (s >= N), the path, white release pawns (s = N - 2), black pawns below. It
+ * ends in stalemate when the rooks run out.
  */
 import { pathToFileURL } from 'node:url';
 import { load } from './race.mjs';
@@ -36,6 +42,22 @@ export function buildWalk(N, { k0 = 2, e = N - 3 } = {}) {
   g[N - 1][0] = 'K';
   // the end: (e+1, e+1) is no longer food but a pawn defended from (e+2, e)
   g[e][e + 2] = 'P';
+  return g.slice().reverse().map(r => r.join(''));
+}
+
+/** The pawn walk on an N x N board: black pawn on (x0, N-1-x0), Black to move; the last rook
+ *  stands on (e, N-1-e). */
+export function buildPawnWalk(N, { x0 = 1, e = N - 3 } = {}) {
+  const c = N - 1;
+  const g = Array.from({ length: N }, (_, y) => Array.from({ length: N }, (_, x) => {
+    const s = x + y;
+    if (s > c) return 'P';
+    if (s === c) return x < x0 ? 'P' : x === x0 ? 'p' : x <= e ? 'R' : 'p';
+    if (s === c - 1) return x < x0 ? '.' : 'P';
+    return 'p';
+  }));
+  g[N - 1][N - 1] = 'K';
+  g[0][0] = 'k';
   return g.slice().reverse().map(r => r.join(''));
 }
 
@@ -71,6 +93,16 @@ export function checkWalk(N, opts = {}) {
   return line.length === want && mate && turn === 'b' && shapeOk && line.every(m => m.resets);
 }
 
+/** Every half-move forced: the black pawn captures a rook on the anti-diagonal, White pushes the
+ *  pawn under the square it left; after the last rook Black is stalemated. */
+export function checkPawnWalk(N, { x0 = 1, e = N - 3 } = {}) {
+  const { line, moves, mate, turn } = playWalk(buildPawnWalk(N, { x0, e }));
+  const shapeOk = line.every((m, i) => (i % 2 === 0
+    ? m.color === 'b' && m.code === 'P' && m.capture && m.to[0] + m.to[1] === N - 1
+    : m.color === 'w' && m.code === 'P' && !m.capture && m.to[0] + m.to[1] === N - 1));
+  return line.length === 2 * (e - x0) && moves === 0 && !mate && turn === 'b' && shapeOk;
+}
+
 export function check({ quiet = false, sizes = [8, 9, 10, 12, 16, 17, 24, 32] } = {}) {
   let ok = true;
   for (const N of sizes) {
@@ -79,6 +111,9 @@ export function check({ quiet = false, sizes = [8, 9, 10, 12, 16, 17, 24, 32] } 
       ok &&= good;
       if (!quiet) console.log(`N=${N} start ${k0}: ${good ? `forced mate in ${N - 3 - k0}` : 'FAIL'}`);
     }
+    const pawn = checkPawnWalk(N);
+    ok &&= pawn;
+    if (!quiet) console.log(`N=${N} pawn walk: ${pawn ? `forced stalemate after ${N - 4} captures` : 'FAIL'}`);
   }
   return ok;
 }
