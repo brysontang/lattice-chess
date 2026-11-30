@@ -142,6 +142,10 @@ In Fraenkel and Lichtenstein's design such moves only matter inside an attack, w
 
 **The clock, next.** In Fraenkel and Lichtenstein's controller, the opponent's queen guards the entry square of the owner's clock channel while at home. That channel is the owner's quick route to mate. If the owner's queen enters early, it is captured. Once the opponent's queen leaves to attack, the entry is free and the owner's clock queen can race. The same z3 tool can place these squares: add the clock queen, its entry square and the scenarios above, and re-check with the engine.
 
+One constraint is already clear. To guard the entry from home, the queen must stand next to it or see it along an empty line. Either way it can also move there, so it has more than its two exits. The clock therefore needs the queen to have extra moves at home, each of which loses it at once to a white capture. Losing a literal queen can only hurt Black, and each such case is a one-move local fact. The z3 model needs one scenario per extra square to require that capture.
+
+The release cannot be a white pawn stepping into the queen's empty home either. With one flip pawn, the exits must lie on the file below the home square. Any other placement puts the pawn's push square next to the home, where the queen attacks the pawn.
+
 ## Next steps
 
 1. Add the clock to the chooser (above), and the same-coloured case of exit control.
