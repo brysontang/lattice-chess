@@ -23,7 +23,8 @@ left, other pieces may also make quiet moves into or through the squares the que
 Once a queen has left, a queen may still capture, but only where it is taken back at once.
 
 With --channels, also leave room for the channels and clocks to leave the controller (see the
-second pass at the end). With --core, an unsat answer names the conflicting requirements.
+second pass at the end); --fix name=x,y pins one of their first stops (n1, x, m1, k1, g1u, g1s,
+h1u, h1s). With --core, an unsat answer names the conflicting requirements.
 With --captures, a queen at home may also capture a wall piece, if the
 other side can then capture it at once (the stray queen is lost, as on any other square).
 
@@ -46,7 +47,7 @@ def parse(s):
 # A layout is given relative to the flip pawn's square p0 = (0,0), as listed by
 # controller_layouts.py: Q's home h, C's home c and the clock square E. The exits are on the file
 # beside the pawn: eT = (dx,1), eF = (dx,2) with dx = +1 or -1, taken from h's side.
-args = [a for i, a in enumerate(sys.argv[1:], 1) if not a.startswith('--') and sys.argv[i - 1] != '--margin']
+args = [a for i, a in enumerate(sys.argv[1:], 1) if not a.startswith('--') and sys.argv[i - 1] not in ('--margin', '--fix')]
 RELAXED = '--relaxed' in sys.argv
 CAPTURES = '--captures' in sys.argv
 CLEAN = '--clean' in sys.argv
@@ -259,8 +260,17 @@ if '--channels' in sys.argv:
         e = groups(over, side).get((f, t))
         return e if e is not None else False
 
+    # --fix name=x,y pins a first stop (names: n1, x for the detour, m1, k1, g1u, g1s, h1u, h1s)
+    FIX = {}
+    for i, a in enumerate(sys.argv):
+        if a == '--fix':
+            k_, v_ = sys.argv[i + 1].split('=')
+            FIX[k_] = parse(v_)
+
     def pick(name, cands, cond):
         # each first square is an empty square, entered by a quiet move
+        if name in FIX:
+            cands = [FIX[name]]
         sel = {t: Bool(f'{name}_{t[0]}_{t[1]}') for t in cands if t not in core_sqs}
         add(Or(list(sel.values())))
         for t, b in sel.items():
@@ -270,41 +280,45 @@ if '--channels' in sys.argv:
     def not_from(states_sqs, t, side):
         return And([Not(reach(st, side, f, t)) for st, f in states_sqs])
 
-    GROUP[0] = 'channels'
     # Q's not-v channel leaves eF; Q cannot get there from home or from eT in one move
     oU, oS = with_(UNSET, q=eF), with_(SET, q=eT)
     # (every channel square must also be safe once the other queen has been released onto its
     # clock square)
+    GROUP[0] = 'channels: not-v leaves eF'
     n1 = pick('n1', nbrs(eF), lambda t: And(
         reach(oU, 'b', eF, t), Not(can_capture(with_(UNSET, q=t), 'w', t)),
         Not(can_capture(with_(UNSET, q=t, c=G), 'w', t)),
         not_from([(UNSET, h), (SET, h), (oS, eT)], t, 'b')))
     # the detour: from eT one step to x, then on to the same first square, one move late
+    GROUP[0] = 'channels: the detour'
     for t, b in n1.items():
         add(Implies(b, Or([And(Gd.empty(x, {}), reach(oS, 'b', eT, x), Not(can_capture(with_(SET, q=x), 'w', x)),
                                  Not(can_capture(with_(SET, q=x, c=G), 'w', x)),
                                  reach(with_(SET, q=x), 'b', x, t),
                                  Not(can_capture(with_(SET, q=t), 'w', t)),
                                  Not(can_capture(with_(SET, q=t, c=G), 'w', t)))
-                             for x in nbrs(eT) if x not in core_sqs and x != t])))
+                             for x in ([FIX['x']] if 'x' in FIX else nbrs(eT)) if x not in core_sqs and x != t])))
     # Q's v channel leaves eT; not reachable from home or from eF in one move
+    GROUP[0] = 'channels: v leaves eT'
     pick('m1', nbrs(eT), lambda t: And(
         reach(oS, 'b', eT, t), Not(can_capture(with_(SET, q=t), 'w', t)),
         Not(can_capture(with_(SET, q=t, c=G), 'w', t)),
         not_from([(UNSET, h), (SET, h), (oU, eF)], t, 'b')))
     # C's channel leaves p0 once the pawn has pushed; not reachable from home
+    GROUP[0] = "channels: C's channel leaves p0"
     pick('k1', nbrs(p0), lambda t: And(
         reach(with_(SET, c=p0), 'w', p0, t), Not(can_capture(with_(SET, c=t), 'b', t)),
         Not(can_capture(with_(SET, c=t, q=H), 'b', t)),
         not_from([(UNSET, c), (SET, c)], t, 'w')))
     # the clocks leave E: White's when Q has gone, Black's when C has gone, in both states
+    GROUP[0] = 'channels: the clocks leave E'
     for st in (UNSET, SET):
         sf = eF if st is UNSET else eT
-        pick(f'g1{len(st)}', nbrs(G), lambda t, st=st, sf=sf: And(
+        pick('g1u' if st is UNSET else 'g1s', nbrs(G), lambda t, st=st, sf=sf: And(
             reach(with_(st, q=None, c=G), 'w', G, t),
             Not(can_capture(with_(st, q=None, c=t), 'b', t)),
             Not(can_capture(with_(st, q=sf, c=t), 'b', t))))
-        pick(f'h1{len(st)}', nbrs(H), lambda t, st=st: And(
+        pick('h1u' if st is UNSET else 'h1s', nbrs(H), lambda t, st=st: And(
             reach(with_(st, c=None, q=H), 'b', H, t),
             Not(can_capture(with_(st, c=None, q=t), 'w', t))))
 

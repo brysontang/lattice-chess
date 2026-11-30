@@ -200,7 +200,13 @@ export function checkMerged(rows, L, { relaxed = false, captures = false, clean:
     const o = withQ(st, safe);
     const wm2 = moves(o, 'w');
     // once a queen has left, a queen may still capture, but only where it is lost at once
-    const losing = (over, m, piece, turn) => clean({ ...over, [m.from]: '.', [m.to]: piece }, turn, m.to);
+    // (with clean: false, a capture the other side can answer is only noted)
+    const losing = (over, m, piece, turn) => {
+      const after = { ...over, [m.from]: '.', [m.to]: piece };
+      if (clean(after, turn, m.to)) return true;
+      if (!needClean && capOn(after, turn, m.to)) { errs.notes.push(`${name}: the departed queen's capture ${m.from}x${m.to} can be answered`); return true; }
+      return false;
+    };
     for (const m of wm2) {
       if (m.cap && !(m.from === key(c) && losing(o, m, 'Q', 'b'))) fail(`${name}, Q on the safe exit: White captures ${m.from}x${m.to}`);
       else if (m.cap) continue;

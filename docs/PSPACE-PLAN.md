@@ -176,11 +176,13 @@ z3's unsat cores ([`merged_controller.py`](../scripts/design/merged_controller.p
 
 **Status.** With these relaxations, z3 finds walls for the layout with three stops: `CONTROLLER_ROWS` in [`controller.mjs`](../scripts/gadgets/controller.mjs), 15×15. `checkController` confirms every requirement with the engine. It also confirms room for the literal channels, the detour and both clocks to leave the controller. Two problems remain:
 - **Answerable captures.** A queen that strays onto one square (one per queen) is captured by a pawn that the other side can take back. The straying side still ends a queen down for a pawn. Demanding a clean capture everywhere is unsat for all nine layouts tried.
-- **Channel isolation.** The first stops of Q's two channels and of the detour lie on an open file that C, once released onto E, sees down. So C could capture Q there. Requiring those squares to be safe from the released queen is unsat for this layout when the first stop must be next to the exit. With first stops anywhere along the exit lines, the search is still running.
+- **Channel isolation.** The first stops of Q's two channels and of the detour lie on an open file that C, once released onto E, sees down. So C could capture Q there. Requiring those squares to be safe from the released queen is unsat for this layout, whether the first stops are next to the exits or pinned to the best squares by hand (`--fix`). The unsat cores show why. E sits right below the exit area, so the file above it must be blocked. But the squares that could block it touch empty channel squares, so no frozen piece fits there. C's diagonal through Q's top stop causes the same trouble.
+
+  Isolation therefore needs a layout whose clock square lies away from the exit area. Of the 16 layouts with four stops, `1,-4 2,-2 0,-4` puts E on the far side of Q's file. Its walls exist, but with many more answerable captures, and its channel search was still running when this was written.
 
 ## Next steps
 
-1. Finish the merged controller (above): walls, engine check, and room for the channels and clocks to leave it. Black's controllers are its mirror image (rotate the board and swap colours); Black's last two need a second exit for the same-coloured queen.
+1. Finish the merged controller (above): isolate its channels from the released queen, which probably needs a layout with the clock square away from the exits. Black's controllers are its mirror image (`mirror` in `controller.mjs`: rotate the board and swap colours, checked with the engine). Black's last two need a second exit for the same-coloured queen.
 2. ~~Prove the lemma that `encode`'s games keep their value when variables can only be set.~~ Done: `encodeS_correct` in `G3.lean`.
 3. Build the rest of the machine gadget by gadget with the z3 tool, checking each with the engine:
    - literal channels with one-way switches (the switch is already proved);
