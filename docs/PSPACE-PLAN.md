@@ -96,8 +96,16 @@ Constraints found while designing milestone 1, before the check walk, so they ar
 - **Racers as clocks are subtle.** A racer blocked by a player's own chooser forces that player to choose, but whoever can make the other wait gains tempo. Delays have to cost the delayer, which is what Fraenkel and Lichtenstein's two clocks per controller are for.
 - **Checks force replies.** A discovered check that can be answered only by one of two interpositions makes a choice forced and irreversible: the interposer is then pinned. Each check uses up a line to a king, and a king has only eight directions. A long chain would need the kings to walk to fresh ground, round by round.
 
+## A possible relaxation
+
+The checks are not what drives the king. On the walk, every other square around it is blocked or attacked, so it has one legal move even when White does not check it. The release pushes keep the square behind the king attacked and give White a move on every turn. This suggests a weaker principle that is still easy to prove:
+
+> Black always has only the intended moves. White has the intended moves, plus possibly moves that cannot help White, for example ones that stalemate Black at once.
+
+For "White wins if the formula is true", White simply never plays the extra moves. For "White does not win if it is false", each extra move needs a short local proof that it ends in a draw. The spare push at a turn is such an extra move. Whether it can always be made harmless (stalemating, or letting the king reach a safe pocket) is the next thing to check.
+
 ## Next steps
 
-1. Find a turn: the first step after the corner needs a release that does not leave an empty square above the incoming path (see "Walls" above). The alternatives are walls built from other pieces, or giving up total forcing at turns only, where any deviation loses at once.
+1. Find a turn: the first step after the corner needs a release that does not leave an empty square above the incoming path (see "Walls" above). Failing that, use the relaxation above at turns only: give the spare push a forced draw for Black.
 2. From turns, build the fork and the merge (Black's choice) and the zigzag White choice, each checked with the engine as a full game tree.
 3. Prove the check walk in Lean at every size, as for the knight snake: every position on the walk has exactly one legal move, and the last push mates.
