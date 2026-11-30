@@ -227,8 +227,13 @@ export function checkMerged(rows, L, { relaxed = false, captures = false, clean:
   const o3 = withC(S, p0);
   const bm = moves(o3, 'b');
   for (const m of bm) {
-    if (m.cap && !(m.from === key(h) && clean({ ...o3, [key(h)]: '.', [m.to]: 'q' }, 'w', m.to))) fail(`set, C on p0: Black captures ${m.from}x${m.to}`);
-    else if (m.cap) continue;
+    if (m.cap) {
+      const after = { ...o3, [key(h)]: '.', [m.to]: 'q' };
+      if (m.from === key(h) && clean(after, 'w', m.to)) continue;
+      if (m.from === key(h) && !needClean && capOn(after, 'w', m.to)) { errs.notes.push(`set, C on p0: Q's capture ${m.from}x${m.to} can be answered`); continue; }
+      fail(`set, C on p0: Black captures ${m.from}x${m.to}`);
+      continue;
+    }
     else if (m.from !== key(h) && !(relaxed && via(m.from, m.to, [key(c)]))) fail(`set, C on p0: Black ${m.from}-${m.to}`);
   }
   if (!bm.some(m => m.from === key(h) && m.to === key(E))) fail('set, C on p0: Q cannot take E');
