@@ -123,7 +123,7 @@ The plan now follows Fraenkel and Lichtenstein: chess simulates the game G₃, a
 - a queen of each colour, which carries the variable's literals to the terms of the LOSE formulas when a player attacks;
 - clock channels that punish a player who does anything but flip a variable.
 
-**Variables as flip pawns.** Here a variable is a pawn that may push once; the push sets the variable. In the G₃ games built by `encode`, every flip other than the intended one loses on the spot. So forbidding flips back to false cannot change who wins, though that still needs a short lemma in `G3.lean`. A pawn has only its two positions, so the rook's illegal stops in Fraenkel and Lichtenstein's analysis never arise. Its push also resets the fifty-move counter.
+**Variables as flip pawns.** Here a variable is a pawn that may push once; the push sets the variable. In the G₃ games built by `encode`, every flip other than the intended one loses on the spot. So forbidding flips back to false cannot change who wins. `G3.lean` proves this as `encodeS_correct`: in the set-only game, `encode`'s instances still have exactly the QBF's value, and the loser still loses within n+1 turns. A pawn has only its two positions, so the rook's illegal stops in Fraenkel and Lichtenstein's analysis never arise. Its push also resets the fifty-move counter.
 
 **Exit control, found and checked.** A literal queen has two exits, one per value of its variable, and the flip pawn makes exactly one of them safe:
 - for an opposite-coloured queen, the pawn guards the other exit;
@@ -149,7 +149,7 @@ The release cannot be a white pawn stepping into the queen's empty home either. 
 ## Next steps
 
 1. Add the clock to the chooser (above), and the same-coloured case of exit control.
-2. Prove the lemma that `encode`'s games keep their value when variables can only be set.
+2. ~~Prove the lemma that `encode`'s games keep their value when variables can only be set.~~ Done: `encodeS_correct` in `G3.lean`.
 3. Build the rest of the machine gadget by gadget with the z3 tool, checking each with the engine:
    - literal channels with one-way switches (the switch is already proved);
    - term channels with crossings;

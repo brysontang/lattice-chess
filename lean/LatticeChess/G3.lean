@@ -11,7 +11,10 @@
   * `encode_wins`: if the QBF is true, White forces a win within `n + 1` of its turns;
   * `encode_loses`: if it is false, Black forces White's loss within `n + 1` White turns;
   * `encode_never_wins`: if it is false, White has no forced win at any depth;
-  * `encode_correct`: the depth-`(n + 1)` value of the game is exactly the QBF's value.
+  * `encode_correct`: the depth-`(n + 1)` value of the game is exactly the QBF's value;
+  * `encodeS_correct` (and `encodeS_wins`, `encodeS_loses`, `encodeS_never_wins`): the same holds
+    for the set-only game, where a move may only set a variable from false to true. This is the
+    game that pawns pushing once can simulate in chess (docs/PSPACE-PLAN.md).
 
   So TQBF (PSPACE-complete) reduces to G₃ restricted to games that end within `2n + 2`
   moves. This file is self-contained: it does not use the chess rules.
@@ -854,5 +857,204 @@ theorem encode_correct (hn : 1 ≤ n) (hwf : WF φ n) :
   · exact encode_wins hn hwf h
 
 end Main
+
+/-! ## The set-only game
+
+In the chess construction a variable is a pawn that may push once, so a move can only set a
+variable from false to true. The set-only game below has exactly the same value on `encode`'s
+instances: the intended moves only ever set variables, and in the canonical states every other
+move loses on the spot in both games. -/
+
+/-- `wWins` for the set-only game: White may only flip a variable that is still false, and so
+    may Black (a player with nothing left to set has lost). -/
+def wWinsS (G : Game) : Nat → (Nat → Bool) → Bool
+  | 0, _ => false
+  | k + 1, α => G.wVars.any fun v =>
+      !α v && !holds G.wLose (flip α v) &&
+        G.bVars.all fun u =>
+          flip α v u || holds G.bLose (flip (flip α v) u) || wWinsS G k (flip (flip α v) u)
+
+/-- `wLoses` for the set-only game. -/
+def wLosesS (G : Game) : Nat → (Nat → Bool) → Bool
+  | 0, α => G.wVars.all fun v => α v || holds G.wLose (flip α v)
+  | k + 1, α => G.wVars.all fun v =>
+      α v || holds G.wLose (flip α v) ||
+        G.bVars.any fun u =>
+          !flip α v u && !holds G.bLose (flip (flip α v) u) && wLosesS G k (flip (flip α v) u)
+
+section SetOnly
+
+variable {n : Nat} {φ : CNF}
+
+/-- White's intended move in round `j` sets a variable that is still false. -/
+theorem x_free {j : Nat} {xs ys α : Nat → Bool} (hj : j < n) (hc : Cons n j xs ys α)
+    (x : Bool) : α (if x then va j else vb j) = false := by
+  cases x
+  · simpa using hc.b_ge j (Nat.le_refl _) hj
+  · simpa using hc.a_ge j (Nat.le_refl _) hj
+
+/-- Black's intended reply in round `j` sets a variable that is still false. -/
+theorem y_free {j : Nat} {xs ys β : Nat → Bool} (hj : j < n) (hh : Half n j xs ys β)
+    (y : Bool) : β (if y then vc j else vd j) = false := by
+  cases y
+  · simpa using hh.d_ge j (Nat.le_refl _) hj
+  · simpa using hh.c_ge j (Nat.le_refl _) hj
+
+theorem y_mem {j : Nat} (hj : j < n) (y : Bool) :
+    (if y then vc j else vd j) ∈ (encode n φ).bVars := by
+  simp only [encode]
+  exact List.mem_flatMap.mpr ⟨j, List.mem_range.mpr hj, by cases y <;> simp⟩
+
+/-- If the remaining QBF is true, White wins the set-only game within `m + 1` turns. -/
+theorem completeS (hn : 1 ≤ n) (hwf : WF φ n) :
+    ∀ (m j : Nat) (xs ys : Nat → Bool) (α : Nat → Bool), j + m = n → Cons n j xs ys α →
+      qval φ m j xs ys = true → wWinsS (encode n φ) (m + 1) α = true
+  | 0, j, xs, ys, α, hjm, hc, hq => by
+    have hj : j = n := by omega
+    subst hj
+    simp only [wWinsS, List.any_eq_true, Bool.and_eq_true, Bool.not_eq_true',
+      List.all_eq_true, Bool.or_eq_true]
+    refine ⟨4 * j, z_mem_wVars, ⟨hc.z, ?_⟩, fun u hu => Or.inl (Or.inr (b_end_loses hn hc hu))⟩
+    rw [w_end_z hn hwf hc]
+    simp only [qval] at hq
+    simp [hq]
+  | m + 1, j, xs, ys, α, hjm, hc, hq => by
+    have hj : j < n := by omega
+    obtain ⟨x, hx⟩ := (qval_succ m j xs ys).mp hq
+    have hh := half_of_cons hj hc x
+    rw [wWinsS]
+    apply List.any_eq_true.mpr
+    refine ⟨if x then va j else vb j, x_mem_wVars hj x, ?_⟩
+    rw [Bool.and_eq_true, Bool.and_eq_true, Bool.not_eq_true', Bool.not_eq_true']
+    refine ⟨⟨x_free hj hc x, w_mid_safe hj hh⟩, List.all_eq_true.mpr fun u hu => ?_⟩
+    rw [Bool.or_eq_true, Bool.or_eq_true]
+    by_cases hcj : u = vc j
+    · subst hcj
+      have hc' := cons_of_half hj hh true
+      simp only [ite_true] at hc'
+      exact Or.inr (completeS hn hwf m (j + 1) _ _ _ (by omega) hc' (hx true))
+    · by_cases hdj : u = vd j
+      · subst hdj
+        have hc' := cons_of_half hj hh false
+        simp only [Bool.false_eq_true, ite_false] at hc'
+        exact Or.inr (completeS hn hwf m (j + 1) _ _ _ (by omega) hc' (hx false))
+      · exact Or.inl (Or.inr (b_mid_loses hj hh hu hcj hdj))
+
+/-- A forced White win in the set-only game, at any depth, means the remaining QBF is true. -/
+theorem soundS (hn : 1 ≤ n) (hwf : WF φ n) :
+    ∀ (m j : Nat) (xs ys : Nat → Bool) (α : Nat → Bool) (k : Nat), j + m = n →
+      Cons n j xs ys α → wWinsS (encode n φ) k α = true → qval φ m j xs ys = true
+  | _, _, _, _, _, 0, _, _, hw => by simp [wWinsS] at hw
+  | 0, j, xs, ys, α, k + 1, hjm, hc, hw => by
+    have hj : j = n := by omega
+    subst hj
+    simp only [wWinsS, List.any_eq_true, Bool.and_eq_true, Bool.not_eq_true'] at hw
+    obtain ⟨v, hv, ⟨_, hsafe⟩, _⟩ := hw
+    by_cases hvz : v = 4 * j
+    · subst hvz
+      rw [w_end_z hn hwf hc] at hsafe
+      simp only [qval]
+      simpa using hsafe
+    · rw [w_end_loses hc hv hvz] at hsafe
+      cases hsafe
+  | m + 1, j, xs, ys, α, k + 1, hjm, hc, hw => by
+    have hj : j < n := by omega
+    simp only [wWinsS, List.any_eq_true, Bool.and_eq_true, Bool.not_eq_true',
+      List.all_eq_true, Bool.or_eq_true] at hw
+    obtain ⟨v, hv, ⟨_, hsafe⟩, hall⟩ := hw
+    obtain ⟨x, rfl⟩ : ∃ x : Bool, v = if x then va j else vb j := by
+      by_cases h1 : v = va j
+      · exact ⟨true, by simp [h1]⟩
+      · by_cases h2 : v = vb j
+        · exact ⟨false, by simp [h2]⟩
+        · rw [w_mid_loses hn hj hc hv h1 h2] at hsafe
+          cases hsafe
+    have hh := half_of_cons hj hc x
+    refine (qval_succ m j xs ys).mpr ⟨x, fun y => ?_⟩
+    have hc' := cons_of_half hj hh y
+    rcases hall _ (y_mem hj y) with (hset | hb) | hw'
+    · rw [y_free hj hh y] at hset
+      cases hset
+    · rw [b_safe hc'] at hb
+      cases hb
+    · exact soundS hn hwf m (j + 1) _ _ _ k (by omega) hc' hw'
+
+/-- If the remaining QBF is false, White loses the set-only game within `m` more turns. -/
+theorem losesS (hn : 1 ≤ n) (hwf : WF φ n) :
+    ∀ (m j : Nat) (xs ys : Nat → Bool) (α : Nat → Bool), j + m = n → Cons n j xs ys α →
+      qval φ m j xs ys = false → wLosesS (encode n φ) m α = true
+  | 0, j, xs, ys, α, hjm, hc, hq => by
+    have hj : j = n := by omega
+    subst hj
+    simp only [wLosesS, List.all_eq_true, Bool.or_eq_true]
+    intro v hv
+    by_cases hvz : v = 4 * j
+    · subst hvz
+      right
+      rw [w_end_z hn hwf hc]
+      simp only [qval] at hq
+      simp [hq]
+    · exact Or.inr (w_end_loses hc hv hvz)
+  | m + 1, j, xs, ys, α, hjm, hc, hq => by
+    have hj : j < n := by omega
+    simp only [wLosesS, List.all_eq_true, Bool.or_eq_true, List.any_eq_true, Bool.and_eq_true,
+      Bool.not_eq_true']
+    intro v hv
+    have intended : ∀ x : Bool, v = (if x then va j else vb j) →
+        ∃ u ∈ (encode n φ).bVars, (flip α v u = false ∧
+          holds (encode n φ).bLose (flip (flip α v) u) = false) ∧
+          wLosesS (encode n φ) m (flip (flip α v) u) = true := by
+      intro x hvx
+      subst hvx
+      have hh := half_of_cons hj hc x
+      have hnot : ¬ ∀ y : Bool, qval φ m (j + 1) (upd xs j x) (upd ys j y) = true := by
+        intro hall
+        have := (qval_succ m j xs ys).mpr ⟨x, hall⟩
+        rw [hq] at this
+        cases this
+      obtain ⟨y, hy⟩ : ∃ y : Bool, qval φ m (j + 1) (upd xs j x) (upd ys j y) = false := by
+        cases h0 : qval φ m (j + 1) (upd xs j x) (upd ys j true)
+        · exact ⟨true, h0⟩
+        · cases h1 : qval φ m (j + 1) (upd xs j x) (upd ys j false)
+          · exact ⟨false, h1⟩
+          · exact absurd (fun y => by cases y <;> assumption) hnot
+      have hc' := cons_of_half hj hh y
+      exact ⟨if y then vc j else vd j, y_mem hj y, ⟨y_free hj hh y, b_safe hc'⟩,
+        losesS hn hwf m (j + 1) _ _ _ (by omega) hc' hy⟩
+    by_cases h1 : v = va j
+    · exact Or.inr (intended true (by simp [h1]))
+    · by_cases h2 : v = vb j
+      · exact Or.inr (intended false (by simp [h2]))
+      · exact Or.inl (Or.inr (w_mid_loses hn hj hc hv h1 h2))
+
+/-- **True QBF ⇒ White wins the set-only game within `n + 1` turns.** -/
+theorem encodeS_wins (hn : 1 ≤ n) (hwf : WF φ n) (h : qbf φ n = true) :
+    wWinsS (encode n φ) (n + 1) (fun _ => false) = true :=
+  completeS hn hwf n 0 _ _ _ (by omega) cons_init h
+
+/-- **False QBF ⇒ Black forces White's loss in the set-only game within `n + 1` White turns.** -/
+theorem encodeS_loses (hn : 1 ≤ n) (hwf : WF φ n) (h : qbf φ n = false) :
+    wLosesS (encode n φ) n (fun _ => false) = true :=
+  losesS hn hwf n 0 _ _ _ (by omega) cons_init h
+
+/-- **False QBF ⇒ White has no forced win in the set-only game, at any depth.** -/
+theorem encodeS_never_wins (hn : 1 ≤ n) (hwf : WF φ n) (h : qbf φ n = false) (k : Nat) :
+    wWinsS (encode n φ) k (fun _ => false) = false := by
+  cases hw : wWinsS (encode n φ) k (fun _ => false)
+  · rfl
+  · have := soundS hn hwf n 0 (fun _ => false) (fun _ => false) _ k (by omega) cons_init hw
+    unfold qbf at h
+    rw [h] at this
+    cases this
+
+/-- **The set-only game is the QBF too**, so pawns that push once can carry `encode`'s
+    variables: its depth-`(n + 1)` value is exactly the QBF's value. -/
+theorem encodeS_correct (hn : 1 ≤ n) (hwf : WF φ n) :
+    wWinsS (encode n φ) (n + 1) (fun _ => false) = qbf φ n := by
+  cases h : qbf φ n
+  · exact encodeS_never_wins hn hwf h (n + 1)
+  · exact encodeS_wins hn hwf h
+
+end SetOnly
 
 end LatticeChess.G3
