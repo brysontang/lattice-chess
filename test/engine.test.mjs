@@ -15,7 +15,7 @@ import { check as checkWalk } from '../scripts/gadgets/walk.mjs';
 import { check as checkController, checkController as checkMergedController, checkControllerGlobal, CONTROLLER_ROWS, mirror, legal }
   from '../scripts/gadgets/controller.mjs';
 import { check as checkSegments } from '../scripts/gadgets/segment.mjs';
-import { check as checkCrossings, checkCrossing, buildBoundary, switchDistances, CROSSINGS, buildGrid, checkGrid } from '../scripts/gadgets/crossing.mjs';
+import { check as checkCrossings, checkCrossing, buildBoundary, switchDistances, CROSSINGS, buildGrid, checkGrid, checkCorridors } from '../scripts/gadgets/crossing.mjs';
 import { ALTAR, checkAltar } from '../scripts/gadgets/altar.mjs';
 import { MATE, MATE2, checkMate } from '../scripts/gadgets/mate.mjs';
 import { check as checkDelays, stretch, checkDelay, DELAY_DOWN } from '../scripts/gadgets/delay.mjs';
@@ -369,6 +369,11 @@ test('PSPACE plan: a crossing region of files and diagonals, with islands as loc
   assert.deepEqual(kinds, { '5,35': 'island', '5,14': 'through', '11,41': 'through', '11,20': 'island', '17,26': 'island', '23,32': 'island', '29,38': 'through', '35,44': 'through' });
   // every crossing away from the top edge (the board edges are not part of the design)
   assert.deepEqual(checkGrid(g, { at: g.crossings.filter(c => c.X[1] <= 41).map(c => c.X), arm: 3 }), []);
+  // the same ending in White's wall, with the files coming up from below through it
+  const w = buildGrid({ N: 59, files: [5, 11, 17, 23, 29, 35, 41, 47, 53], diags: [42, 21], yb: 3, islands: [[11, 32], [17, 38]], bottom: 8 });
+  assert.deepEqual(checkGrid(w, { at: w.crossings.filter(c => c.X[1] <= 50).map(c => c.X), arm: 3 }), []);
+  const low = w.corridors.filter(s => Number(s.split(',')[1]) <= 22);
+  assert.deepEqual(checkCorridors(w.rows, w.corridors, { answerable: true, only: low }).errs, []);
 });
 
 test('PSPACE plan: an altar with one rook lets two queens through in 4 moves and holds one off for ever', () => {
