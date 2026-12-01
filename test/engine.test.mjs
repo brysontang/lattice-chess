@@ -18,6 +18,7 @@ import { check as checkSegments } from '../scripts/gadgets/segment.mjs';
 import { check as checkCrossings, checkCrossing, buildBoundary, switchDistances, CROSSINGS, buildGrid, checkGrid } from '../scripts/gadgets/crossing.mjs';
 import { ALTAR, checkAltar } from '../scripts/gadgets/altar.mjs';
 import { MATE, checkMate } from '../scripts/gadgets/mate.mjs';
+import { check as checkDelays, stretch, checkDelay, DELAY_DOWN } from '../scripts/gadgets/delay.mjs';
 import { readFileSync } from 'node:fs';
 import { FIGURES } from '../scripts/figures.mjs';
 
@@ -373,6 +374,11 @@ test('PSPACE plan: an altar with one rook lets two queens through in 4 moves and
 
 test('PSPACE plan: the coup de grace: a queen that reaches the junction of the last channel mates', () => {
   assert.deepEqual(checkMate(MATE), []);
+});
+
+test('PSPACE plan: delay lines of every length, by repeating a period of walls, hold a queen back move by move', () => {
+  assert.ok(checkDelays({ quiet: true, upTo: 7 }));
+  assert.deepEqual(checkDelay(stretch(DELAY_DOWN, 12)), []);
 });
 
 test('PSPACE plan: mirror() gives the same position from the other side (Black\'s controllers)', () => {

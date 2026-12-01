@@ -80,7 +80,7 @@ Options 2 and 3 together need crossings of two walks, one of which may already h
 
 1. **The choice chain** (phase 1). One tile, a White choice and a Black choice joined by forced moves, that repeats: at every step exactly the intended moves are legal. Prove it in Lean for any number of tiles. *Status: forced walks exist (king and pawn), but a fully forced design stops short (see "Where the fully forced design stops"). In the second design, a full controller with both clocks is found and engine-checked, with relaxations (see "The chooser, second design"). With channels as straight runs to a first stop, its channels are isolated from the released queen and point in the directions of the global layout (`CONTROLLER_GLOBAL_ROWS`, see "Next steps").*
 2. **Freezing and release** of the literal queens.
-3. **Crossings and altars**, each proved at every size (the padding theorem carries them to every board). *Status: crossings done as a whole region (`buildGrid`): every crossing a through-crossing, islands as one local patch, all engine-checked, including the timing at each crossing. The concessions are one forced step across beside each through-crossing (a move late) and one answerable square where a seam meets a file (a queen for a pawn). See "Crossings". Altars: one with a single rook (two queens in, one out) is found and engine-checked, including sacrifices and backlash; see "Altars".*
+3. **Crossings and altars**, each proved at every size (the padding theorem carries them to every board). *Status: crossings done as a whole region (`buildGrid`): every crossing a through-crossing, islands as one local patch, all engine-checked, including the timing at each crossing. The concessions are one forced step across beside each through-crossing (a move late) and one answerable square where a seam meets a file (a queen for a pawn). See "Crossings". Altars: one with a single rook (two queens in, one out) is found and engine-checked, including sacrifices and backlash, together with delay lines of any length and the channel that ends in mate; see "Altars".*
 4. **Phase 2**: Black mates first if and only if some clause is false.
 5. **Assembly**: for every QBF, White wins the constructed position if and only if the QBF is true; then the fifty-move padding of step 4.
 
@@ -284,13 +284,20 @@ So **an altar has one rook: two queens in, one out.** A clause with more literal
 - one queen, at either stop, is held off for ever;
 - however the fight ends, White's pieces can never reach the corridor below A, so there is no backlash into the crossing region.
 
+**Delay lines.** Fraenkel and Lichtenstein even out the timing of different clauses with delay lines: white pawns on the channel, which the queen eats one by one. [`delay.py`](../scripts/design/delay.py) finds them with walls that repeat along the corridor (`--period`), and [`delay.mjs`](../scripts/gadgets/delay.mjs) repeats that period to make a line of any length (`stretch`). The engine checks lines of 3 to 9 pieces both ways, and one of 12, in `npm test`:
+- with no queen nobody moves;
+- before and after the line a queen is lost;
+- a queen that has eaten a piece is safe there, White has no move, and the queen's moves off the corridor lose it;
+- once the queen has passed, White still has no move.
+
+On a diagonal going up the pieces are pawns, as in their design. Going down, a pawn would attack the queen on the square behind it, so the pieces are rooks. A file cannot hold a delay line at all: the pawns beside a file would attack the queen on every square. Lines of one or two pieces would put the walls of the first piece next to those of the last, which z3 never put together; the altar's own delay line covers those.
+
 **The coup de grace.** The queen that gets through rides a last channel to White's king ([`mate.py`](../scripts/design/mate.py), [`mate.mjs`](../scripts/gadgets/mate.mjs)). The channel is a hostile diagonal through White's wall that ends at the king, and each clause's exit crosses it at a junction, the one square of the channel where White cannot take a queen. A queen that stops at the junction sees the king down the channel: check, and it is mate. The king cannot step onto the channel, because a black pawn in White's wall guards the channel's square next to it; that also keeps the king from walking out in phase 1. `MATE_ROWS`, 19 × 19, is such a channel with one junction. The engine (`checkMate`, in `npm test`) confirms:
 - with no queen nobody moves, and White is not in check;
 - every square of the channel and the exit but the junction is lost;
 - a queen at the junction is checkmate.
 
 Still open:
-- delay lines of every length: [`delay.py`](../scripts/design/delay.py) searches for walls that repeat along the line (a file cannot hold one: the pawns beside it would attack the queen on every square);
 - joining the corridor to the crossing region's clause diagonals, where queens wait at their islands rather than at stops by the altar;
 - trees of altars and the junctions between them, and several junctions on one channel;
 - White's side: the mirror images, which `mirror` in `controller.mjs` gives.
@@ -327,5 +334,5 @@ Still open:
 3. Build the rest of the machine gadget by gadget with the z3 tool, checking each with the engine:
    - literal channels with one-way switches (the switch is already proved);
    - term channels with crossings: done as a region (`buildGrid`, see "Crossings"). Still open: joining it to the controllers and the altars, the mirror region for White's queens, and backlash (a white queen that enters Black's corridors can stop on some of their stops);
-   - altars: one rook each, done as a gadget (`ALTAR_ROWS`, see "Altars"), and the coup-de-grace channel that ends in mate (`MATE_ROWS`). Still open: delay lines of every length, trees of altars, and joining them to the crossing region.
+   - altars: one rook each, done as a gadget (`ALTAR_ROWS`, see "Altars"), with delay lines of every length from 3 (`delay.mjs`) and the coup-de-grace channel that ends in mate (`MATE_ROWS`). Still open: trees of altars, and joining them to the crossing region and to each other.
 4. Keep each deviation a small local fact where possible. Where only a race can settle it, use race lemmas like `RaceFamily.lean`.
