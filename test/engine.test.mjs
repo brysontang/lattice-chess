@@ -394,7 +394,7 @@ test('PSPACE plan: a clause file leaves the crossing region for an altar: three 
   assert.ok(checkFileClause({ quiet: true, slow: false, four: 'fast' }));
 });
 
-test('PSPACE plan: a crossing region for two clauses: islands on the clause files, each file up to its own altar, three queens on their islands get through', () => {
+test('PSPACE plan: a crossing region for two clauses, their altars and one coup-de-grace channel: three queens on a clause\'s islands mate in 6 moves', () => {
   // the crossings on the other files are buildGrid's through-crossings (the grid test above);
   // `node scripts/gadgets/region.mjs` checks them all
   assert.ok(checkRegion({ quiet: true, all: false }));
