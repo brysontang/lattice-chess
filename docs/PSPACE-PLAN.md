@@ -34,7 +34,7 @@ Then the choice phase needs no deviation analysis at all: its game tree *is* the
 
 **Phase 2 (evaluation).** There are two candidates. The first is the walk-based one under "Reading the records" below, which keeps everything forced. The second, the first plan, is Fraenkel and Lichtenstein's: one literal queen per variable, frozen until phase 2, then released through the exit that phase 1 chose (the literal made *false*). Black wins if some clause has all its literals false:
 - each literal queen may head for any clause containing its literal (Fraenkel and Lichtenstein's way around fan-out: Black needs only one clause);
-- a clause with $m$ literals has an **altar**: $m$ queens arrive, $m - 1$ are captured, the last passes and mates White (as in their Fig. 5);
+- a clause with $m$ literals has an **altar**: $m$ queens arrive, $m - 1$ are captured, the last passes and mates White (as in their Fig. 5; here a tree of altars that each take two queens, see "Altars");
 - literal channels cross at **guarded intersections**, where a queen may pass but not stop;
 - White's counter-threat is a slow forced mate, which wins exactly when Black cannot assemble a clause.
 
@@ -80,7 +80,7 @@ Options 2 and 3 together need crossings of two walks, one of which may already h
 
 1. **The choice chain** (phase 1). One tile, a White choice and a Black choice joined by forced moves, that repeats: at every step exactly the intended moves are legal. Prove it in Lean for any number of tiles. *Status: forced walks exist (king and pawn), but a fully forced design stops short (see "Where the fully forced design stops"). In the second design, a full controller with both clocks is found and engine-checked, with relaxations (see "The chooser, second design"). With channels as straight runs to a first stop, its channels are isolated from the released queen and point in the directions of the global layout (`CONTROLLER_GLOBAL_ROWS`, see "Next steps").*
 2. **Freezing and release** of the literal queens.
-3. **Crossings and altars**, each proved at every size (the padding theorem carries them to every board). *Status: crossings done as a whole region (`buildGrid`): every crossing a through-crossing, islands as one local patch, all engine-checked, including the timing at each crossing. The concessions are one forced step across beside each through-crossing (a move late) and one answerable square where a seam meets a file (a queen for a pawn). See "Crossings". Altars are not started.*
+3. **Crossings and altars**, each proved at every size (the padding theorem carries them to every board). *Status: crossings done as a whole region (`buildGrid`): every crossing a through-crossing, islands as one local patch, all engine-checked, including the timing at each crossing. The concessions are one forced step across beside each through-crossing (a move late) and one answerable square where a seam meets a file (a queen for a pawn). See "Crossings". Altars: one with a single rook (two queens in, one out) is found and engine-checked, including sacrifices and backlash; see "Altars".*
 4. **Phase 2**: Black mates first if and only if some clause is false.
 5. **Assembly**: for every QBF, White wins the constructed position if and only if the QBF is true; then the fifty-move padding of step 4.
 
@@ -261,6 +261,35 @@ The engine checks whole grids (`checkGrid`): with the corridors empty nobody mov
 4. White's crossing region, the mirror of Black's;
 5. the black king in Black's wall.
 
+## Altars
+
+In Fraenkel and Lichtenstein's design a clause channel ends at an altar: a white pawn on the channel, backed by a line of l − 1 white bishops. Each black queen that takes on the altar square A is taken back by the next bishop, so only the l-th queen of the clause gets past, on to a delay line and the king. [`altar.py`](../scripts/design/altar.py) searches for walls with z3, and [`altar.mjs`](../scripts/gadgets/altar.mjs) checks the fight with the engine. It does not go scenario by scenario: it solves the game the fight is part of, with both sides allowed to pass at any time, since in the machine each has other moves. Two bounds pin the fight down:
+- Black, moving queens only along the corridor, forces a queen through in a given number of moves against every White defence;
+- White, taking a queen whenever it can and passing otherwise, holds Black to that number or stops it for ever, against every Black move, sacrifices included.
+
+What the searches found:
+- **A bishop on A sees the corridor.** A bishop that has taken back on A stands on the clause diagonal and can slide down it into Black's crossing region. At an island it can take the patch's black pawn and wreck the island. z3 finds walls for a line of bishops only when this backlash is allowed (`--backlash`).
+- **A line of rooks needs the corridor to turn at A.** A rook on A does not see the diagonal. But if the corridor runs straight on, the first rook, next to A, also guards the corridor's next square. White then need not take back at all: the queen on A can neither move on nor escape, and is taken later. The engine's game search found this, two rooks holding off three queens. So the corridor turns at A, and no rook still at home may attack a square after the turn.
+
+  One layout allows this: the rooks above A, and the exit leaving A down and to the right. With the pieces we allow, a rank cannot be a corridor through White's wall: a pawn under it would push in, a rook would move up, and a bishop would see the squares beside it. Every other exit puts its first square on a line of the first rook. Rooks beside A fail too, on the square under the first rook. The delay line cannot be pawns, because a pawn on the exit's first square attacks A, so z3 makes it rooks.
+- **Strict rules hold there.** In that layout z3 finds walls where, during the whole fight, White's only moves are the rooks' moves along their line (`--delaypieces --final`). With looser rules, letting White have other moves once Black has taken on A, White could bring pieces next to the line of rooks; the engine found White holding off three queens that way.
+- **Sacrifices.** With two queens in the corridor, Black can sacrifice one on a lost square to lure away the pawn that takes it. The second queen then slips out of the corridor where that pawn stood guard. The engine found two queens getting past two rooks this way, in 4 moves. With b rooks, every square a queen could slip through would need b defenders, and in this layout z3 finds no walls where each lost square of the corridor has even two attackers: a square of a diagonal corridor is guarded only by the pawn below it. With one rook, slipping past takes the sacrificed queen and a second one, as many as the altar asks for.
+
+So **an altar has one rook: two queens in, one out.** A clause with more literals uses a tree of altars.
+
+`ALTAR_ROWS` in `altar.mjs` is such an altar, 19 × 19. The corridor comes up a diagonal to the pawn on A, the rook stands above A, and the exit leaves down the other diagonal through two delay rooks. Queens wait their turn at two stops, one right below A. The engine (`checkAltar`, in `npm test`) confirms:
+- with no queen, nobody moves;
+- a queen at a stop is safe and can only move along the corridor or lose itself, and every other corridor square is lost;
+- two queens, at any stops, force a queen through the delay line in exactly 4 moves (White's one move is the recapture), and no sacrifice makes it faster;
+- one queen, at either stop, is held off for ever;
+- however the fight ends, White's pieces can never reach the corridor below A, so there is no backlash into the crossing region.
+
+Still open:
+- delay lines of every length (a repeating pattern);
+- joining the corridor to the crossing region's clause diagonals, where queens wait at their islands rather than at stops by the altar;
+- trees of altars and the junctions between them;
+- the final channel to the king.
+
 ## Next steps
 
 1. Rebuild the controller from guarded segments (above):
@@ -293,5 +322,5 @@ The engine checks whole grids (`checkGrid`): with the corridors empty nobody mov
 3. Build the rest of the machine gadget by gadget with the z3 tool, checking each with the engine:
    - literal channels with one-way switches (the switch is already proved);
    - term channels with crossings: done as a region (`buildGrid`, see "Crossings"). Still open: joining it to the controllers and the altars, the mirror region for White's queens, and backlash (a white queen that enters Black's corridors can stop on some of their stops);
-   - altars, delay lines and the final mating channels.
+   - altars: one rook each, done as a gadget (`ALTAR_ROWS`, see "Altars"). Still open: delay lines of every length, trees of altars, joining them to the crossing region, and the final mating channels.
 4. Keep each deviation a small local fact where possible. Where only a race can settle it, use race lemmas like `RaceFamily.lean`.

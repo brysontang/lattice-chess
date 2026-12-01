@@ -16,6 +16,7 @@ import { check as checkController, checkController as checkMergedController, che
   from '../scripts/gadgets/controller.mjs';
 import { check as checkSegments } from '../scripts/gadgets/segment.mjs';
 import { check as checkCrossings, checkCrossing, buildBoundary, switchDistances, CROSSINGS, buildGrid, checkGrid } from '../scripts/gadgets/crossing.mjs';
+import { ALTAR, checkAltar } from '../scripts/gadgets/altar.mjs';
 import { readFileSync } from 'node:fs';
 import { FIGURES } from '../scripts/figures.mjs';
 
@@ -363,6 +364,10 @@ test('PSPACE plan: a crossing region of files and diagonals, with islands as loc
   assert.deepEqual(kinds, { '5,35': 'island', '5,14': 'through', '11,41': 'through', '11,20': 'island', '17,26': 'island', '23,32': 'island', '29,38': 'through', '35,44': 'through' });
   // every crossing away from the top edge (the board edges are not part of the design)
   assert.deepEqual(checkGrid(g, { at: g.crossings.filter(c => c.X[1] <= 41).map(c => c.X), arm: 3 }), []);
+});
+
+test('PSPACE plan: an altar with one rook lets two queens through in 4 moves and holds one off for ever', () => {
+  assert.deepEqual(checkAltar(ALTAR), []);
 });
 
 test('PSPACE plan: mirror() gives the same position from the other side (Black\'s controllers)', () => {
