@@ -41,6 +41,9 @@ ap.add_argument('--captures', action='store_true',
                 help='a carrier at home may capture a wall piece if that loses it at once')
 ap.add_argument('--down', action='store_true',
                 help="C's channel leaves downward: C sits on a diagonal above p0 and slides through it")
+ap.add_argument('--ownline', action='store_true',
+                help='a carrier may stop on its own line to its exits unpunished (it only wastes tempo, '
+                     'and leaving home has started the other side\'s clock)')
 A = ap.parse_args()
 
 DIRS = [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)]
@@ -144,7 +147,7 @@ def blockers(q, empty, dirs):
     return out
 
 
-def problems(eT, eF, h, c, clk, stops):
+def problems(eT, eF, h, c, clk, stops, own=frozenset()):
     why = []
     for st in ('unset', 'set'):
         f, other = (P0, P1) if st == 'unset' else (P1, P0)
@@ -156,11 +159,11 @@ def problems(eT, eF, h, c, clk, stops):
         if sees(h, f, empty, QD): why.append(f'{st}: Q sees the flip pawn')
         if sees(c, safe, empty, CD): why.append(f'{st}: C sees the safe exit')
         for t in attacked(h, empty, QD) & empty:
-            if t != safe and t not in attacked(c, empty, CD) and \
+            if t != safe and t not in own and t not in attacked(c, empty, CD) and \
                     not pawn_guard(t, True, empty, h, QD, f, (h, c)):
                 why.append(f'{st}: Q can stop on {t} unpunished'); break
         for t in attacked(c, empty, CD) & empty:
-            if not (st == 'set' and t == P0) and t not in attacked(h, empty, QD) and \
+            if not (st == 'set' and t == P0) and t not in own and t not in attacked(h, empty, QD) and \
                     not pawn_guard(t, False, empty, c, CD, None, (h, c)):
                 why.append(f'{st}: C can stop on {t} unpunished'); break
         # every square that ends one of Q's lines needs a frozen black piece, and C's a white one
@@ -233,7 +236,10 @@ if __name__ == '__main__':
     n, good = 0, []
     for eT, eF, h, c, clk, st in layouts():
         n += 1
-        if not problems(eT, eF, h, c, clk, st):
+        own = frozenset()
+        if A.ownline:
+            own = frozenset((line(h, eT, QD) or []) + (line(h, eF, QD) or []) + (line(c, P0, CD) or []))
+        if not problems(eT, eF, h, c, clk, st, own):
             good.append((eT, eF, h, c, clk, sorted(st)))
     print(f'{n} layouts, {len(good)} survive')
     for eT, eF, h, c, clk, st in good:

@@ -269,6 +269,10 @@ The engine checks whole grids (`checkGrid`): with the corridors empty nobody mov
    - the clock square lies on the seam between the walls.
 
    What is left to design is the core around the flip pawn and the exits, and the junction at the clock square. Black's controllers are the mirror image (`mirror` in `controller.mjs`: rotate the board and swap colours, checked with the engine). Black's last two need a second exit for the same-coloured queen.
+
+   In the global layout above, Q leaves upward and C downward. So C sits on a diagonal above the flip pawn and slides down through p0 once the pawn has pushed (`controller_layouts.py --down`). Under the rules of "Layouts", only compact layouts survive (2 with three stops, 16 with five), and z3 finds no walls for the four tried. The rule that bites is the capture rule on the queens' own lines.
+
+   A queen that stops on its own line to its exits has only wasted a tempo: leaving home has let the other queen onto the clock square. `--ownline` exempts those squares, as long as from there the queen can only move along its line or lose itself, and the other queen is free to start its clock. With that, 26 to 86 layouts survive, including spread-out ones where C sits far up its diagonal and the clock square lies away from the exits. That is what channel isolation needed. On 15 × 15, z3 finds no walls for four of them; larger boards are being tried. `merged_controller.py --runs K` checks channels the new way: each leaves its exit in a straight run and only its first stop must be safe, also from the released queen.
 2. ~~Prove the lemma that `encode`'s games keep their value when variables can only be set.~~ Done: `encodeS_correct` in `G3.lean`.
 3. Build the rest of the machine gadget by gadget with the z3 tool, checking each with the engine:
    - literal channels with one-way switches (the switch is already proved);

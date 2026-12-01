@@ -30,7 +30,7 @@ With --captures, a queen at home may also capture a wall piece, if the
 other side can then capture it at once (the stray queen is lost, as on any other square).
 
     python3 scripts/design/merged_controller.py h c E [--relaxed] [--captures] [--clean] [--channels]
-        [--margin m] [--core]
+        [--runs K] [--ownline] [--size n] [--margin m] [--core]
     python3 scripts/design/merged_controller.py h c G H ...   (separate clock squares)
     e.g.  python3 scripts/design/merged_controller.py 1,-3 0,-1 2,-3 --channels --margin 3
 """
@@ -48,7 +48,7 @@ def parse(s):
 # A layout is given relative to the flip pawn's square p0 = (0,0), as listed by
 # controller_layouts.py: Q's home h, C's home c and the clock square E. The exits are on the file
 # beside the pawn: eT = (dx,1), eF = (dx,2) with dx = +1 or -1, taken from h's side.
-args = [a for i, a in enumerate(sys.argv[1:], 1) if not a.startswith('--') and sys.argv[i - 1] not in ('--margin', '--fix')]
+args = [a for i, a in enumerate(sys.argv[1:], 1) if not a.startswith('--') and sys.argv[i - 1] not in ('--margin', '--fix', '--size', '--runs')]
 RELAXED = '--relaxed' in sys.argv
 CAPTURES = '--captures' in sys.argv
 CLEAN = '--clean' in sys.argv
@@ -57,8 +57,9 @@ rel_h, rel_c, rel_G = (parse(a) for a in args[:3])
 # one clock square E for both queens, or (four squares given) G for C's clock and H for Q's
 rel_H = parse(args[3]) if len(args) > 3 else rel_G
 dx = 1 if rel_h[0] > 0 else -1
-N = 15
-P0 = (7, 7)
+# (--size n: a bigger board, without knights, which are adaptive on boards of 16 and more)
+N = int(sys.argv[sys.argv.index('--size') + 1]) if '--size' in sys.argv else 15
+P0 = (N // 2, N // 2)
 at = lambda r: (P0[0] + r[0], P0[1] + r[1])
 p0, p1 = P0, at((0, 1))
 eT, eF, h, c, G, H = at((dx, 1)), at((dx, 2)), at(rel_h), at(rel_c), at(rel_G), at(rel_H)
@@ -75,12 +76,30 @@ if '--margin' in sys.argv:  # or only the core's bounding box plus a margin
     x0, y0 = max(1, min(xs) - mg), max(2, min(ys) - mg)
     w, hgt = min(N - 2, max(xs) + mg) - x0 + 1, min(N - 3, max(ys) + mg) - y0 + 1
 free = [(x, y) for x in range(x0, x0 + w) for y in range(y0, y0 + hgt) if (x, y) not in core]
-Gd = Gadget(N, bg, free)
+Gd = Gadget(N, bg, free, alpha='.PpNnBbRr' if N < 16 else '.PpBbRr')
 S = Gd.solver
 region = [(x, y) for x in range(x0 - 2, x0 + w + 2) for y in range(y0 - 2, y0 + hgt + 2)
           if 0 <= x < N and 0 <= y < N]
 
 UNSET, SET = {}, {p0: '.', p1: 'P'}
+
+
+def between(a, b):
+    """Squares strictly between a and b on a queen line (empty list if not on one)."""
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    if (dx and dy and abs(dx) != abs(dy)) or (dx, dy) == (0, 0):
+        return []
+    n = max(abs(dx), abs(dy))
+    sx, sy = (dx > 0) - (dx < 0), (dy > 0) - (dy < 0)
+    return [(a[0] + i * sx, a[1] + i * sy) for i in range(1, n)]
+
+
+# (--ownline) a queen may stop on its own line to its exits: it only wastes tempo, as long as from
+# there it can move only along that line (or lose itself) and the other queen is free to start
+# its clock
+OWNLINE = '--ownline' in sys.argv
+OWN_Q = set(between(h, eT) + between(h, eF)) if OWNLINE else set()
+OWN_C = set(between(c, p0)) if OWNLINE else set()
 
 
 def with_(state, **moves):
@@ -192,8 +211,18 @@ for state, F, safe, guarded in ((UNSET, p0, eF, eT), (SET, p1, eT, eF)):
         can(state, 'b', h, t)
     GROUP[0] = f'{st}: home, a stray Q is captured'
     for (f, t), e in groups(state, 'b').items():
-        if f == h and t != safe:
+        if f == h and t != safe and t not in OWN_Q:
             add(Implies(e, takes_clean(with_(state, q=t), 'w', t)), f'Q on {t}')
+    for t in sorted(OWN_Q):
+        GROUP[0] = f'{st}: Q on its own line'
+        o = with_(state, q=t)
+        line_q = OWN_Q | {eT, eF, h}
+        for (f, u), e in groups(o, 'b').items():
+            if f == t and u not in line_q:
+                add(Implies(e, takes_clean(with_(state, q=u), 'w', u)), f'Q {t}-{u}')
+            elif f != t:
+                add(Not(e), f'{f} moves')
+        add(Not(Gd.attacks(o, 'b', G)), f'Q on {t} lets C onto its clock square')
     # home, White to move
     GROUP[0] = f'{st}: home, only C and the pawn move'
     only_from(state, 'w', {c, F})
@@ -209,8 +238,18 @@ for state, F, safe, guarded in ((UNSET, p0, eF, eT), (SET, p1, eT, eF)):
     for (f, t), e in groups(state, 'w').items():
         if f == F:
             add(e if (state is UNSET and t == p1) else Not(e))
-        elif f == c and t != exit_:
+        elif f == c and t != exit_ and t not in OWN_C:
             add(Implies(e, takes_clean(with_(state, c=t), 'b', t)), f'C on {t}')
+    for t in sorted(OWN_C):
+        GROUP[0] = f'{st}: C on its own line'
+        o = with_(state, c=t)
+        line_c = OWN_C | {c} | ({p0} if state is SET else set())
+        for (f, u), e in groups(o, 'w').items():
+            if f == t and u not in line_c and not (state is SET and via(t, u, [p0])):
+                add(Implies(e, takes_clean(with_(state, c=u), 'b', u)), f'C {t}-{u}')
+            elif f != t and f != F:
+                add(Not(e), f'{f} moves')
+        add(Not(Gd.attacks(o, 'w', H)), f'C on {t} lets Q onto its clock square')
     if state is SET:
         can(state, 'w', c, p0)
     # Q on the guarded exit is captured; on the safe exit it is not, and C may take E
@@ -324,6 +363,64 @@ if '--channels' in sys.argv:
             Not(can_capture(with_(st, q=sf, c=t), 'b', t))))
         pick('h1u' if st is UNSET else 'h1s', nbrs(H), lambda t, st=st: And(
             reach(with_(st, c=None, q=H), 'b', H, t),
+            Not(can_capture(with_(st, c=None, q=t), 'w', t))))
+
+if '--runs' in sys.argv:
+    # Channels as runs (docs/PSPACE-PLAN.md, "Crossings": a queen slides past lost squares from stop
+    # to stop): each channel leaves its exit in a straight line of empty squares and makes its first
+    # stop k squares on (k <= K). Only that stop must be safe, also from the other queen once it has
+    # been released onto the clock square; the queen cannot reach it from home or from the other
+    # exit in one move. C's channel goes on in the line from c through p0. The clocks leave E
+    # likewise.
+    from z3 import Bool
+    K = int(sys.argv[sys.argv.index('--runs') + 1])
+    DIRS8 = [(a, b) for a in (-1, 0, 1) for b in (-1, 0, 1) if (a, b) != (0, 0)]
+    core_sqs = {p0, p1, eT, eF, h, c, G, H}
+
+    def reach(over, side, f, t):
+        e = groups(over, side).get((f, t))
+        return e if e is not None else False
+
+    def runs(start, dirs):
+        """(stop, squares on the way) for runs from start along dirs, inside the window."""
+        out = []
+        for d in dirs:
+            way = []
+            for k in range(1, K + 1):
+                t = (start[0] + k * d[0], start[1] + k * d[1])
+                if t not in Gd.var:
+                    break
+                out.append((t, list(way)))
+                way.append(t)
+        return out
+
+    def pick(name, options, cond):
+        sel = [Bool(f'{name}_{i}') for i in range(len(options))]
+        add(Or(sel) if sel else False)
+        for b, (t, way) in zip(sel, options):
+            add(Implies(b, And([Gd.empty(q, {}) for q in way + [t]] + [cond(t)])))
+        return dict(zip(sel, options))
+
+    oU, oS = with_(UNSET, q=eF), with_(SET, q=eT)
+    GROUP[0] = 'runs: not-v leaves eF'
+    pick('n', runs(eF, DIRS8), lambda t: And(
+        Not(can_capture(with_(UNSET, q=t), 'w', t)), Not(can_capture(with_(UNSET, q=t, c=G), 'w', t)),
+        Not(reach(UNSET, 'b', h, t)), Not(reach(SET, 'b', h, t)), Not(reach(oS, 'b', eT, t))))
+    GROUP[0] = 'runs: v leaves eT'
+    pick('v', runs(eT, DIRS8), lambda t: And(
+        Not(can_capture(with_(SET, q=t), 'w', t)), Not(can_capture(with_(SET, q=t, c=G), 'w', t)),
+        Not(reach(UNSET, 'b', h, t)), Not(reach(SET, 'b', h, t)), Not(reach(oU, 'b', eF, t))))
+    GROUP[0] = "runs: C's channel goes on through p0"
+    dC = ((p0[0] > c[0]) - (p0[0] < c[0]), (p0[1] > c[1]) - (p0[1] < c[1]))
+    pick('C', runs(p0, [dC]), lambda t: And(
+        Not(can_capture(with_(SET, c=t), 'b', t)), Not(can_capture(with_(SET, c=t, q=H), 'b', t)),
+        Not(reach(UNSET, 'w', c, t))))
+    GROUP[0] = 'runs: the clocks leave E'
+    for st in (UNSET, SET):
+        sf = eF if st is UNSET else eT
+        pick('W' + ('u' if st is UNSET else 's'), runs(G, DIRS8), lambda t, st=st, sf=sf: And(
+            Not(can_capture(with_(st, q=None, c=t), 'b', t)), Not(can_capture(with_(st, q=sf, c=t), 'b', t))))
+        pick('B' + ('u' if st is UNSET else 's'), runs(H, DIRS8), lambda t, st=st: And(
             Not(can_capture(with_(st, c=None, q=t), 'w', t))))
 
 from z3 import Bool as _Bool
