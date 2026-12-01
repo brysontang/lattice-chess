@@ -53,13 +53,61 @@ export const MATE = {
   exitOn: ['12,10', '13,9', '14,8', '15,7', '16,6', '17,5', '18,4'],
 };
 
+const ray = ([x, y], [dx, dy], n) => Array.from({ length: n }, (_, t) => `${x + (t + 1) * dx},${y + (t + 1) * dy}`);
+
+/**
+ * One channel with two junctions, for two clauses' exits side by side
+ * (`scripts/design/mate.py --junction 3,9 --exitlen 5 --size 25`), 25 x 25. White's king is on
+ * K = (21,21), J = (20,20); the exits cross the channel at (17,17) and (11,11), 6 squares apart,
+ * and run on 5 squares either side. The exits must not reach the edge of the board: a queen that
+ * took the edge pawn past an exit's end could not be taken back.
+ */
+export const MATE2_ROWS = [
+  'PPPPPPPPPPPPPPPPPPPPPPPPP',
+  'PPPPPPPPPPPPPPPPPPPPRPRPP',
+  'PPPPPPPPPPPP.PPPPPRPRPP.P',
+  'PPPPPPPPPPPPB.BRBRPpBKP.P',
+  'PPPPPPPPPPPPPB.PPP.B.BP.P',
+  'PPPPPPPPPPPPPPB.PRB.BRPBP',
+  'PPPPPPPPPPPPPBPB.B.BPBPPP',
+  'PPPPPPPPPPPPPRRPB.BPBRPPP',
+  'PPPPPP.PPPPPBPRP.B.BPRPPP',
+  'PPPPPPB.BPBPBPB.BPB.PRPPP',
+  'PPPPPPPB.PPB.P.BPPPB.BPPP',
+  'PPPPPPPPB.BRB.BPPRBPB.PPP',
+  'PPPPPPPBPB.B.BPPBPPPPB.PP',
+  'PPPPPPPRBPB.BPRRPPPPPPBPP',
+  'PPPPPPPRPB.B.PPRPPPPPPPPP',
+  'PPPPPPPPP.BPB.BPPPPPPPPPP',
+  'PPPPPPPB.BPRPB.BPPPPPPPPP',
+  'PPPPPPP.BPPPRPB.PPPPPPPPP',
+  'PPPPPP.BPPPPPPPB.PPPPPPPP',
+  'PPPPP.BPPPPPPPPPBPPPPPPPP',
+  'PPPP.BPPPPPPPPPPPPPPPPPPP',
+  'PPPPBPPPPPPPPPPPPPPPPPPPP',
+  'PPPPPPPPPPPPPPPPPPPPPPPPP',
+  'ppppppppppppppppppppppppp',
+  'kpppppppppppppppppppppppp',
+];
+
+export const MATE2 = {
+  rows: MATE2_ROWS,
+  K: '21,21',
+  J: '20,20',
+  X: ['11,11', '17,17'],            // the far junction first
+  channel: ray([20, 20], [-1, -1], 16),
+  exitIn: [...ray([11, 11], [-1, 1], 5), ...ray([17, 17], [-1, 1], 5)],
+  exitOn: [...ray([11, 11], [1, -1], 5), ...ray([17, 17], [1, -1], 5)],
+};
+
 /**
  * Engine check: with no queen nobody moves and White is not in check; every square of the channel
- * and the exit corridor but the junction is lost; and a queen at the junction, or on J, is
- * checkmate. Returns a list of errors.
+ * and the exit corridors but the junctions (`X`, one or several) is lost; and a queen at a
+ * junction, or on J, is checkmate. Returns a list of errors.
  */
 export function checkMate(spec) {
-  const { rows, J, X, channel, exitIn, exitOn } = spec;
+  const { rows, J, channel, exitIn, exitOn } = spec;
+  const XS = [].concat(spec.X);
   const errs = [];
   for (const side of ['w', 'b']) {
     const ms = legal(rows, side);
@@ -67,10 +115,10 @@ export function checkMate(spec) {
   }
   if (load(rows, 'w').isInCheck('w')) errs.push('White is in check with no queen');
   for (const k of [...channel, ...exitIn, ...exitOn]) {
-    if (k !== X && !cleanCapture(variant(rows, { [k]: 'q' }), 'w', k)) errs.push(`a queen on ${k} is not lost`);
+    if (!XS.includes(k) && !cleanCapture(variant(rows, { [k]: 'q' }), 'w', k)) errs.push(`a queen on ${k} is not lost`);
   }
-  // a queen that stops at the junction already sees the king down the channel: mate there
-  for (const k of [X, J]) {
+  // a queen that stops at a junction already sees the king down the channel: mate there
+  for (const k of [...XS, J]) {
     const st = load(variant(rows, { [k]: 'q' }), 'w').getStatus();
     if (st.outcome !== 'checkmate') errs.push(`a queen on ${k} is not mate (${st.outcome ?? 'game goes on'})`);
   }
@@ -78,9 +126,13 @@ export function checkMate(spec) {
 }
 
 export function check({ quiet = false } = {}) {
-  const errs = checkMate(MATE);
-  if (!quiet || errs.length) console.log(errs.length ? `FAIL coup de grace\n  ${errs.join('\n  ')}` : 'OK   coup de grace: a queen that reaches the junction mates');
-  return errs.length === 0;
+  let ok = true;
+  for (const [name, spec] of [['coup de grace', MATE], ['coup de grace, two junctions', MATE2]]) {
+    const errs = checkMate(spec);
+    ok &&= errs.length === 0;
+    if (!quiet || errs.length) console.log(errs.length ? `FAIL ${name}\n  ${errs.join('\n  ')}` : `OK   ${name}: a queen that reaches a junction mates`);
+  }
+  return ok;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

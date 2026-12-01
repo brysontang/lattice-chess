@@ -25,7 +25,11 @@ a neighbouring square that is empty or holds a black piece and that Black does n
 the king has left K.
 
     python3 scripts/design/mate.py [--cdg 1,1] [--exit 1,-1] [--junction 3[,9,...]] [--size 19]
-        [--margin 2] [--core | --finecore]
+        [--exitlen L] [--margin 2] [--core | --finecore]
+
+--exitlen L ends each exit corridor L squares either side of its junction (by default it runs to
+the edge of the board, and on a large board a queen that takes the edge pawn past its end cannot
+be taken back).
 """
 import os
 import sys
@@ -48,6 +52,7 @@ JTS = [int(t) for t in opt('--junction', '3').split(',')]   # each junction lies
 JT = max(JTS)
 N = int(opt('--size', '19'))
 M = int(opt('--margin', '2'))
+EXITLEN = int(opt('--exitlen', '0')) or None
 SEAM = 2
 FINE = '--finecore' in sys.argv
 K = (N - 4, N - 4)
@@ -56,18 +61,18 @@ XS = [(J[0] - t * CDG[0], J[1] - t * CDG[1]) for t in JTS]
 ok = lambda s: 1 <= s[0] <= N - 2 and SEAM + 2 <= s[1] <= N - 3
 
 
-def ray(c, d):
+def ray(c, d, maxlen=None):
     out = []
     t = 1
-    while ok((c[0] + t * d[0], c[1] + t * d[1])):
+    while ok((c[0] + t * d[0], c[1] + t * d[1])) and (maxlen is None or t <= maxlen):
         out.append((c[0] + t * d[0], c[1] + t * d[1]))
         t += 1
     return out
 
 
 channel = ray(J, (-CDG[0], -CDG[1]))        # below J, through the junctions
-exit_in = {X: ray(X, (-EXIT[0], -EXIT[1])) for X in XS}   # where the queen comes from
-exit_on = {X: ray(X, EXIT) for X in XS}                   # the exit corridor goes on past X
+exit_in = {X: ray(X, (-EXIT[0], -EXIT[1]), EXITLEN) for X in XS}   # where the queen comes from
+exit_on = {X: ray(X, EXIT, EXITLEN) for X in XS}                   # the exit corridor goes on past X
 corr = set(channel) | {J} | {s for X in XS for s in exit_in[X] + exit_on[X]}
 bg = {(x, y): ('P' if y >= SEAM else 'p') for y in range(N) for x in range(N)}
 bg[(0, 0)] = 'k'
