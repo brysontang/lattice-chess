@@ -410,11 +410,12 @@ if '--runs' in sys.argv:
     pick('v', runs(eT, DIRS8), lambda t: And(
         Not(can_capture(with_(SET, q=t), 'w', t)), Not(can_capture(with_(SET, q=t, c=G), 'w', t)),
         Not(reach(UNSET, 'b', h, t)), Not(reach(SET, 'b', h, t)), Not(reach(oU, 'b', eF, t))))
-    GROUP[0] = "runs: C's channel goes on through p0"
-    dC = ((p0[0] > c[0]) - (p0[0] < c[0]), (p0[1] > c[1]) - (p0[1] < c[1]))
-    pick('C', runs(p0, [dC]), lambda t: And(
+    GROUP[0] = "runs: C's channel leaves p0"
+    # C stops on p0 (its exit) and leaves it in any direction; the stop cannot be reached from home
+    # (in the line from c through p0 it would only bypass p0 once the pawn has pushed)
+    pick('C', runs(p0, DIRS8), lambda t: And(
         Not(can_capture(with_(SET, c=t), 'b', t)), Not(can_capture(with_(SET, c=t, q=H), 'b', t)),
-        Not(reach(UNSET, 'w', c, t))))
+        Not(reach(UNSET, 'w', c, t)), Not(reach(SET, 'w', c, t))))
     GROUP[0] = 'runs: the clocks leave E'
     for st in (UNSET, SET):
         sf = eF if st is UNSET else eT
