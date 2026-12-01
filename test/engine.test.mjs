@@ -387,8 +387,8 @@ test('PSPACE plan: a clause attack end to end: altar, delay line and coup de gra
   assert.deepEqual(checkAttack(composeAttack({ k: 3 }), 8), []);
 });
 
-test('PSPACE plan: a clause file leaves the crossing region for an altar where three queens get through in 5 moves', () => {
-  assert.ok(checkFileClause({ quiet: true, slow: false }));
+test('PSPACE plan: a clause file leaves the crossing region for an altar: three queens get through in 5 moves (four in 6), two never do', () => {
+  assert.ok(checkFileClause({ quiet: true, slow: false, four: 'fast' }));
 });
 
 test('PSPACE plan: mirror() gives the same position from the other side (Black\'s controllers)', () => {

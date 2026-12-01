@@ -25,7 +25,7 @@ Requirements (the intended line; altar.mjs re-checks the whole fight by solving 
 - --final: once the queen has passed, White has no move.
 
 Options: --pawnbat (with --in 0,1): the queens come up a file that ends at A, and the pawns beside
-the file just below A take back; with --loose, only the pawn below an emptied battery square may
+the file just below A take back (--b 3 adds a bishop diagonally above A, away from the exit); with --loose, only the pawn below an emptied battery square may
 step into it (any other piece there would guard A and the exit beyond it), and nothing may step
 onto the file below A; --checker puts the pawn checkerboard below the incoming diagonal, as in the crossing
 region (a clause diagonal cannot leave it, see the plan); --delaypieces lets z3 choose the delay pieces among white pawns, bishops and rooks (by
@@ -92,7 +92,11 @@ def ray(d, n=N):
     return out
 
 
-BAT = [(A[0] + 1, A[1] - 1), (A[0] - 1, A[1] - 1)][:NB] if PAWNBAT else ray(BAT_DIR, NB)
+# a pawn battery: the two pawns beside the file, then (b = 3) a bishop diagonally above A on the
+# side away from the exit: it touches A, and sees neither the file nor the exit
+BAT = [(A[0] + OUT[0], A[1] - 1), (A[0] - OUT[0], A[1] - 1), (A[0] - OUT[0], A[1] + 1)][:NB] \
+    if PAWNBAT else ray(BAT_DIR, NB)
+BATP = ['P', 'P', 'B'][:NB] if PAWNBAT else [PIECE] * NB
 DG = int(opt('--dgap', '0'))      # lost squares of the exit before the delay line starts
 GAP = ray(OUT)[:DG]
 DEL = ray(OUT)[DG:DG + ND]
@@ -126,8 +130,8 @@ if CHECKER:
         if u not in corr and bg.get(u) == 'p':
             bg[u] = 'b'
 bg[A] = 'P'
-for s in BAT:
-    bg[s] = PIECE
+for s, p in zip(BAT, BATP):
+    bg[s] = p
 DELPIECES = '--delaypieces' in sys.argv
 for s in DEL:
     bg[s] = 'P'
@@ -190,6 +194,18 @@ def guarded(over, s):
     return c
 
 
+def slide(f, t):
+    """A battery bishop's move along its own diagonal towards A (it still only attacks A), or the
+    piece on A stepping back: that only gives the altar up."""
+    if PAWNBAT and f == A:
+        return True
+    if not PAWNBAT or f not in BAT[2:]:
+        return False
+    dx, dy = A[0] - f[0], A[1] - f[1]
+    return abs(dx) == abs(dy) and (t[0] - f[0]) * dy == (t[1] - f[1]) * dx and \
+        0 < abs(t[0] - f[0]) < abs(dx)
+
+
 def lost(name, over, s):
     add(name, guarded({**over, s: 'q'}, s))
 
@@ -249,14 +265,14 @@ for j in range(1, NB + 2):
             if PAWNBAT:
                 near = set(BAT) | {(A[0], A[1] - t) for t in (1, 2)}
                 for (f, t), e in groups(over, 'w').items():
-                    if t in near and t != f:
+                    if t in near and t != f and not slide(f, t):
                         pawn = Gd.is_(Gd.content(f, over), [CODE['P']]) if f == (t[0], t[1] - 1) else False
                         add(f'capture {j}: only pawns reload' + f' [{f}-{t}]' * FINE, Implies(e, pawn))
         else:
             only(f'capture {j}: White only recaptures', over, 'w', allowed)
         add(f'capture {j}: White can recapture', groups(over, 'w')[(src, A)])
         # after the recapture: quiet battery moves only
-        after = {**over, A: PIECE, src: '.'}
+        after = {**over, A: BATP[j - 1], src: '.'}
         quiet = {(A, BAT[i]) for i in range(j)}
         if '--backlash' in sys.argv:
             # a bishop on A sees down the corridor (lost squares for Black, safe for White)
@@ -278,7 +294,7 @@ for j in range(1, NB + 2):
             # where it would guard A and, through A, the exit
             near = set(BAT) | {(A[0], A[1] - t) for t in (1, 2)}
             for (f, t), e in groups(after, 'w').items():
-                if t in near and t != f:
+                if t in near and t != f and not slide(f, t):
                     pawn = Gd.is_(Gd.content(f, after), [CODE['P']]) if f == (t[0], t[1] - 1) else False
                     add(f'recapture {j}: only pawns reload' + f' [{f}-{t}]' * FINE, Implies(e, pawn))
         only(f'recapture {j}: Black frozen', after, 'b', set())

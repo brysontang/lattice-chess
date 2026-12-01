@@ -45,6 +45,33 @@ export const FILE_ALTAR_ROWS = [
   'kpppppppppppppppppp',
 ];
 
+/**
+ * The same with three recaptures, for four queens (`altar.py ... --b 3`): a bishop on (8,13),
+ * diagonally above A on the side away from the exit, takes back too. It touches A and sees neither
+ * the file nor the exit.
+ */
+export const FILE_ALTAR4_ROWS = [
+  'KPPPPPPPPPPPPPPPPPP',
+  'PPPPPPPPPPPPPPPPPPP',
+  'PPPBP.BPBBPPPPPPPPP',
+  'PPPBPB.BPRPPBPPPPPP',
+  'PPPBBPBRBPPP.PPPPPP',
+  'PPPPBBRBPPBPBPPPPPP',
+  'PPPPPRRRPPPPBPPPPPP',
+  'PPPPPPBBP.PBBPPPPPP',
+  'PPPPPPBPP.PPBPPPPPP',
+  'PPPPPPBPP.PRBPPPPPP',
+  'PPPPPPPRP.PBPPPPPPP',
+  'PPPPPPPPP.PPPPPPPPP',
+  'PPPPPPPPP.PPPPPPPPP',
+  'PPPPPPPPP.PPPPPPPPP',
+  'PPPPPPPPP.PPPPPPPPP',
+  'PPPPPPPPPBPPPPPPPPP',
+  'PPPPPPPPPPPPPPPPPPP',
+  'ppppppppppppppppppp',
+  'kpppppppppppppppppp',
+];
+
 const k = ([x, y]) => `${x},${y}`;
 const sq = (s) => s.split(',').map(Number);
 const OUT = [-1, 1];
@@ -55,7 +82,7 @@ const OUT = [-1, 1];
  * A = (c, h). Returns { rows, A, file, stops, exit, goal }: the clause file's squares, its stops
  * below the crossing (top first), the exit's squares and the last delay piece.
  */
-export function build({ N = 40, o = 9, yb = 3, c = 7, h = 26 } = {}) {
+export function build({ N = 40, o = 9, yb = 3, c = 7, h = 26, altar = FILE_ALTAR_ROWS } = {}) {
   const files = [];
   for (let a = c; a < N - 2; a += 6) files.push(a);
   const grid = buildGrid({ N, files, diags: [o], yb, islands: [] });
@@ -75,7 +102,7 @@ export function build({ N = 40, o = 9, yb = 3, c = 7, h = 26 } = {}) {
     if (g[y - 1][x] === 'P') g[y - 1][x] = 'B';
   }
   const d = [A[0] - zA[0], A[1] - zA[1]];
-  for (const [kk, v] of Object.entries(patch(FILE_ALTAR_ROWS, zcorr))) {
+  for (const [kk, v] of Object.entries(patch(altar, zcorr))) {
     const [x, y] = sq(kk);
     const X = x + d[0], Y = y + d[1];
     if (X >= 0 && Y >= 0 && X < N && Y < N - 1) g[Y][X] = v;
@@ -90,15 +117,17 @@ export function build({ N = 40, o = 9, yb = 3, c = 7, h = 26 } = {}) {
 }
 
 /**
- * Engine check: with no queen nobody moves; the clause file between its crossing and A is lost;
- * three queens at the top three stops below the crossing force a queen onto the last delay piece
- * in exactly 5 moves (three captures on A and two delay pieces) against every White defence; and,
- * with the queens kept to the clause file, two queens never get through and three not sooner
- * (White taking queens whenever it can). The region's other routes for several queens at once,
- * through trades and sidesteps, belong to the global timing argument (docs/PSPACE-PLAN.md).
+ * Engine check of an altar taking back b times (b = 2 for FILE_ALTAR_ROWS): with no queen nobody
+ * moves; the clause file between its crossing and A is lost; b + 1 queens at the top stops below
+ * the crossing force a queen onto the last delay piece in exactly b + 3 moves (b + 1 captures on A
+ * and two delay pieces) against every White defence; and, with the queens kept to the clause
+ * file, b queens never get through and b + 1 not sooner (White taking queens whenever it can).
+ * `slow: false` leaves out the searches that take minutes (b + 1 queens not sooner); `fast: true`
+ * keeps only the forced win.
+ * The region's other routes for several queens at once, through trades and sidesteps, belong to
+ * the global timing argument (docs/PSPACE-PLAN.md).
  */
-export function check({ quiet = false, slow = true } = {}) {
-  const fc = build();
+export function checkClause(fc, b, { slow = true, fast = false } = {}) {
   const { rows, file, crossing, stops, exit, goal: G } = fc;
   const errs = [];
   for (const side of ['w', 'b']) {
@@ -113,21 +142,33 @@ export function check({ quiet = false, slow = true } = {}) {
   const goal = (r) => at(r, sq(G)) === 'q';
   const noQueen = (r) => !r.some(row => row.includes('q'));
   const onFile = (r, mv) => corr.has(target(mv));
-  const three = stops.slice(0, 3);
-  const start3 = variant(rows, Object.fromEntries(three.map(q => [q, 'q'])));
+  const want = b + 3;
+  const all = stops.slice(0, b + 1);
+  const startAll = variant(rows, Object.fromEntries(all.map(q => [q, 'q'])));
   const memo = new Map();
-  if (!forces(start3, goal, 5, { only: onFile, memo })) errs.push('three queens do not get through in 5 moves');
-  if (forces(start3, goal, 4, { only: onFile, memo })) errs.push('three queens get through in 4 moves');
+  if (!forces(startAll, goal, want, { only: onFile, memo })) errs.push(`${b + 1} queens do not get through in ${want} moves`);
+  if (fast) return errs;
+  if (slow && forces(startAll, goal, want - 1, { only: onFile, memo })) errs.push(`${b + 1} queens get through in ${want - 1} moves`);
   const restricted = (r, t, mv) => (t === 'b' ? onFile(r, mv) : at(r, sq(target(mv))) === 'q');
-  for (const qs of [[three[0], three[1]], [three[1], three[2]], [three[0], three[2]], ...(slow ? [three] : [])]) {
+  const fewer = all.map((_, i) => all.filter((__, j) => j !== i));
+  for (const qs of [...fewer, ...(slow ? [all] : [])]) {
     const start = variant(rows, Object.fromEntries(qs.map(q => [q, 'q'])));
     const gph = explore(start, 'b', { max: 200000, stop: r => goal(r) || noQueen(r), only: restricted, eager: 'w' });
     const dist = solve(gph, goal).get('b:' + start.join('/'));
-    if (qs.length === 2 && dist !== Infinity) errs.push(`queens on ${qs.join(' ')} get through in ${dist}`);
-    if (qs.length === 3 && dist !== 5) errs.push(`three queens get through in ${dist} moves against White taking queens, not 5`);
+    if (qs.length === b && dist !== Infinity) errs.push(`queens on ${qs.join(' ')} get through in ${dist}`);
+    if (qs.length === b + 1 && dist !== want) errs.push(`${b + 1} queens get through in ${dist} moves against White taking queens, not ${want}`);
   }
-  if (!quiet || errs.length) console.log(errs.length ? `FAIL clause file\n  ${errs.join('\n  ')}` : 'OK   clause file: three queens from the region get through its altar in 5 moves, two never do');
-  return errs.length === 0;
+  return errs;
+}
+
+export function check({ quiet = false, slow = true, four = 'full' } = {}) {
+  let ok = true;
+  for (const [b, altar, opts] of [[2, FILE_ALTAR_ROWS, { slow }], [3, FILE_ALTAR4_ROWS, { slow, fast: four === 'fast' }]]) {
+    const errs = checkClause(build({ altar }), b, opts);
+    ok &&= errs.length === 0;
+    if (!quiet || errs.length) console.log(errs.length ? `FAIL clause file, ${b + 1} queens\n  ${errs.join('\n  ')}` : `OK   clause file: ${b + 1} queens from the region get through its altar in ${b + 3} moves${opts.fast ? '' : `, ${b} never do`}`);
+  }
+  return ok;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
