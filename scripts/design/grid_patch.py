@@ -2,7 +2,8 @@
 "Crossings").
     python3 scripts/design/grid_patch.py region.json X kind [margin] [--answerable] [--core]
 region.json: {"rows": [...], "files": [...], "diags": [...]} (rows top first). X is "x,y"; kind is
-island or through. Free squares: the window of `margin` around X (no knights: big boards have
+island or through, or none for a patch with no crossing at X (such as where a diagonal leaves the
+region). Free squares: the window of `margin` around X (no knights: big boards have
 adaptive knights). Requirements near X: every corridor square lost or a stop (exact corridor moves,
 White frozen); X a stop (island) or lost (through); with the corridors empty nobody moves (checked
 in the window and a band around it; the rest of the region is fixed and engine-checked).
@@ -53,7 +54,8 @@ for s in near:
         else: add(f'{s} exact', Implies(Not(lost[s]), Not(e)))
     for (f, t), e in groups({s: 'q'}, 'w').items():
         add(f'{s} White frozen', Implies(Not(lost[s]), Not(e)))
-add(f'crossing {KIND}', lost[X] if KIND == 'through' else Not(lost[X]))
+if KIND in ('island', 'through'):
+    add(f'crossing {KIND}', lost[X] if KIND == 'through' else Not(lost[X]))
 for side in 'wb':
     for (f, t), e in groups({}, side).items(): add(f'empty: {side} frozen', Not(e))
 for n, cs in GR.items():

@@ -304,8 +304,16 @@ On a diagonal going up the pieces are pawns, as in their design. Going down, a p
 
 The gadgets were found in separate patches of wall, and nothing guaranteed they would still work side by side, so this check matters. It also fixes the timing of a clause: its queens' travel to the stops, plus 3 + d moves, where d counts the delay pieces (the altar's two and the line's k).
 
+**A clause diagonal cannot leave the checkerboard.** In the crossing region each clause diagonal is the boundary of White's wall and the checkerboard, while the gadgets above sit in solid White's wall. The two do not join along the diagonal. Under every corridor square stands a piece that keeps a pawn from pushing in, so these pieces form a chain under the diagonal: black pawns under the checkerboard part, white bishops under the solid part. Where the chain changes, the bishop takes the black pawn diagonally next to it. Every other piece fails there too:
+- a white pawn would push into the corridor, and a rook would move up into it;
+- a knight would jump into the corridor (onto its next square);
+- a black pawn there must have black pieces diagonally below it, which brings the checkerboard back;
+- a black bishop would take the white bishop.
+
+z3 finds no patch there either (`grid_patch.py ... none`, three squares around the point where the diagonal leaves). A separate file between the checkerboard and the solid wall does not help, since the chain's first square right of the file is beside the file, where only pawns fit. So a clause diagonal has to end inside the checkerboard's geometry: either its altar is built there (`altar.py --checker`), or the queens turn up a file at an island, since files leave the checkerboard freely.
+
 Still open:
-- joining the corridor to the crossing region's clause diagonals, where queens wait at their islands rather than at stops by the altar. The region is White's wall over the checkerboard, while these gadgets sit in solid White's wall; White's wall can sit on the checkerboard along a row without a seam, so the diagonals can leave the region upwards;
+- joining the corridor to the crossing region's clause diagonals, where queens wait at their islands rather than at stops by the altar (see above);
 - trees of altars, where one altar's exit crosses the next altar's corridor at an island of two diagonals, and several clauses' exits on one coup-de-grace channel. Two diagonals of the same colour cannot cross through, so the altars must be staggered so that no exit crosses another clause's corridor;
 - White's side: the mirror images, which `mirror` in `controller.mjs` gives.
 

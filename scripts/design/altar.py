@@ -24,7 +24,8 @@ Requirements (the intended line; altar.mjs re-checks the whole fight by solving 
   moves off the corridor lose it;
 - --final: once the queen has passed, White has no move.
 
-Options: --delaypieces lets z3 choose the delay pieces among white pawns, bishops and rooks (by
+Options: --checker puts the pawn checkerboard below the incoming diagonal, as in the crossing
+region (a clause diagonal cannot leave it, see the plan); --delaypieces lets z3 choose the delay pieces among white pawns, bishops and rooks (by
 default pawns); --dgap g leaves the exit's first g squares lost, before the delay line;
 --robust k asks for k white attackers on every square where a queen is lost (a queen
 sacrificed there lures one defender away); --loose drops the rules on White's moves once Black
@@ -99,6 +100,20 @@ for s in corr:
     u = (s[0], s[1] - 1)
     if u not in corr and bg.get(u) == 'P':
         bg[u] = 'B'
+CHECKER = '--checker' in sys.argv
+if CHECKER:
+    # --checker: below the incoming diagonal through A lies the pawn checkerboard (black right under
+    # the diagonal), as in the crossing region, where the clause diagonals are the boundary of
+    # White's wall and the checkerboard; a black pawn above a corridor square there would push into
+    # it, so it becomes a black bishop
+    blk = (A[0] + A[1] - 1) % 2
+    for (x, y) in list(bg):
+        if y >= SEAM and (y - A[1]) * IN[0] < (x - A[0]) * IN[1]:
+            bg[(x, y)] = '.' if (x, y) in corr else ('p' if (x + y) % 2 == blk else 'P')
+    for s in corr:
+        u = (s[0], s[1] + 1)
+        if u not in corr and bg.get(u) == 'p':
+            bg[u] = 'b'
 bg[A] = 'P'
 for s in BAT:
     bg[s] = PIECE
