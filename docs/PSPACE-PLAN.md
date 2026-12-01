@@ -80,7 +80,7 @@ Options 2 and 3 together need crossings of two walks, one of which may already h
 
 1. **The choice chain** (phase 1). One tile, a White choice and a Black choice joined by forced moves, that repeats: at every step exactly the intended moves are legal. Prove it in Lean for any number of tiles. *Status: forced walks exist (king and pawn), but a fully forced design stops short (see "Where the fully forced design stops"). In the second design, a full controller with both clocks is found and engine-checked, with relaxations; its channels are not yet isolated from the released queen (see "The chooser, second design"). Guarded segments, the building blocks for a larger controller, are built and engine-checked (see "Guarded segments").*
 2. **Freezing and release** of the literal queens.
-3. **Crossings and altars**, each proved at every size (the padding theorem carries them to every board).
+3. **Crossings and altars**, each proved at every size (the padding theorem carries them to every board). *Status: islands and through-crossings found and engine-checked, with one forced step across that timing makes harmless (see "Crossings"); the global layout is open.*
 4. **Phase 2**: Black mates first if and only if some clause is false.
 5. **Assembly**: for every QBF, White wins the constructed position if and only if the QBF is true; then the fifty-move padding of step 4.
 
@@ -202,6 +202,39 @@ The engine checks 35 families, each for a black queen and for its white mirror. 
 
 **The clock square.** Where a white wall sits on a black one, the two rows along the seam are attacked by no pawn. White pawns attack upward from the white rows, and black pawns downward from the black rows. A clock square on the seam is therefore safe for whichever queen reaches it once the other has left. But one of the two lines into it then has an unguarded square next to it, the one just across the seam from that line's own wall. That square needs a small junction gadget.
 
+## Crossings
+
+In Fraenkel and Lichtenstein's construction, the literal channels (files) cross every clause channel (diagonals), and the clock channels cross them too. Where the literal is in the clause, the crossing is an **island**: a queen may stop there and turn onto the clause channel. Elsewhere it is a **through-intersection**: a queen that stops there is captured, so it can only pass. [`crossing.py`](../scripts/design/crossing.py) searches for walls with z3, and [`crossing.mjs`](../scripts/gadgets/crossing.mjs) checks them with the engine.
+
+As in their Figure 5, Black's corridors are hostile lines through White's wall. Every corridor square is either:
+- **lost:** White captures a queen there at once, and Black cannot recapture;
+- **a stop:** safe, and the queen can move only along the corridors.
+
+A queen slides past lost squares from stop to stop, so its moves from a lost square do not matter. With the corridors empty, neither side has a move. (The first searches also demanded exact moves on lost squares, and that made every through-crossing unsat.)
+
+What the searches found:
+- **Islands of two diagonals** exist inside White's wall.
+- **Two diagonals cannot cross through.** A white pawn could attack the centre only from a corridor square. Any other piece that attacks the empty centre could also move there.
+- **Diagonals of opposite colours** share no square. But where they cross, four corridor squares form a block, and no frozen piece fits under its lower two.
+- **A file can cross a diagonal, but not inside a solid White's wall.** Take the diagonal (1,1) through X. The squares under it on either side of the file, X+(1,0) and X+(−1,−2), touch the file, so no white piece fits there, frozen. A black pawn does, but it needs non-white squares diagonally below it. In a solid White's wall that spreads without end: z3 finds no walls even five squares out.
+
+  The fix: the diagonal runs along the boundary between White's wall (above it) and the pawn checkerboard (below it, black right under the diagonal), and the checkerboard sits on Black's wall. Those black pawns are the line of black pawns along Fraenkel and Lichtenstein's clause channels. Then:
+  - a white pawn of the checkerboard attacks every square of the diagonal;
+  - White's wall attacks the file above the diagonal;
+  - the checkerboard attacks every other square of the file below it.
+
+  `buildBoundary` builds this crossing from pawns alone, and the engine checks it at 16, 20 and 24 squares, both ways round. z3 also finds walls when the crossing lies two or three rows above a seam of White's wall on Black's.
+- **One step across is forced.** The diagonal square X+(−1,−1) is never lost: a white pawn could attack it only from X+(−2,−2) or X+(0,−2), which are corridor squares. The file square beside it, X+(0,−1), is never lost cleanly. Its only possible attacker is a white pawn on X+(1,−2), and the black pawn on X+(1,0), forced as above, recaptures. So a queen can stop on one of these squares and step to the other.
+
+  Fraenkel and Lichtenstein's timing makes this harmless. The queen has stopped beside the crossing first, so it reaches the other corridor one move late, like a false literal, and the attack fails. `--late` (and `late` in the checker) allows this one step and no other. The timing proof then needs a distance lemma: the fastest route from a literal's exit to a clause passes through an island of that clause, and every other route is slower.
+- **Islands of a file and a diagonal** fail inside a solid White's wall and on the boundary above. z3 finds them two or three rows above a seam of White's wall on Black's.
+
+**What this means for the layout.** Crossings of files and diagonals need Black's wall close below, or the checkerboard all the way down to it. Walls of pawns keep White above:
+- White's wall above the checkerboard above Black's wall, along rows or along diagonals;
+- between two walls side by side, a file corridor, which separates any two walls.
+
+So two parallel clause diagonals cannot both carry this structure with only pawn walls between them. Between them the checkerboard would sit above White's wall, which needs a seam of bishops ("Walls" above). The global layout is the next question: where the clause channels run, and how each crossing reaches Black's wall.
+
 ## Next steps
 
 1. Rebuild the controller from guarded segments (above):
@@ -213,6 +246,6 @@ The engine checks 35 families, each for a black queen and for its white mirror. 
 2. ~~Prove the lemma that `encode`'s games keep their value when variables can only be set.~~ Done: `encodeS_correct` in `G3.lean`.
 3. Build the rest of the machine gadget by gadget with the z3 tool, checking each with the engine:
    - literal channels with one-way switches (the switch is already proved);
-   - term channels with crossings;
+   - term channels with crossings (single crossings done, see "Crossings"). Next comes the global layout of the crossing region: several clause diagonals crossing several files, each crossing within reach of Black's wall;
    - altars, delay lines and the final mating channels.
 4. Keep each deviation a small local fact where possible. Where only a race can settle it, use race lemmas like `RaceFamily.lean`.

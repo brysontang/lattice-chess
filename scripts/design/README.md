@@ -12,6 +12,9 @@ and need Python 3 with `pip install z3-solver`. The JS engine and `npm test` do 
 - `merged_controller.py`: the walls of a merged controller for one of those layouts; `--channels`
   also leaves room for the literal channels, the detour and both clocks to leave it.
 - `half_controller.py`: a record of a failed design, a clock queen with only its clock move.
+- `crossing.py`: the walls of a channel crossing, an island or a through-crossing, in Black's own
+  wall or (`--hostile`) in White's wall as Fraenkel and Lichtenstein's corridors run
+  (`scripts/gadgets/crossing.mjs`).
 
 The model leaves out kings, double pushes, promotions and adaptive knights, so keep gadgets away
 from all of these. The JS engine is the ground truth: every board found here is re-checked by its
