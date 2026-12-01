@@ -41,6 +41,8 @@ ap.add_argument('--captures', action='store_true',
                 help='a carrier at home may capture a wall piece if that loses it at once')
 ap.add_argument('--down', action='store_true',
                 help="C's channel leaves downward: C sits on a diagonal above p0 and slides through it")
+ap.add_argument('--side', action='store_true',
+                help="C comes along p0's rank from the side away from Q's exits")
 ap.add_argument('--ownline', action='store_true',
                 help='a carrier may stop on its own line to its exits unpunished (it only wastes tempo, '
                      'and leaving home has started the other side\'s clock)')
@@ -206,8 +208,11 @@ def layouts():
                 mX = line(c, P0, CD)
                 if c in (P0, P1, BLK, eT, eF, h) or c in sQ or not short(mX) or set(mX) & {P1, BLK, h, eT, eF}:
                     continue
-                # (--down) C comes down a diagonal onto p0, so its channel goes on down into Black's wall
+                # (--down) C comes down a diagonal onto p0, so its channel goes on down into Black's wall;
+                # (--side) C comes along p0's rank and goes on sideways, to turn down further on
                 if A.down and not (c[1] >= 1 and abs(c[0]) == c[1]):
+                    continue
+                if A.side and not (c[1] == 0 and c[0] * (eT[0]) < 0):
                     continue
                 base = sQ | set(mX)
                 if A.mode == 'E':
