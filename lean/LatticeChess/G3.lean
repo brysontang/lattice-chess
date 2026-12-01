@@ -98,7 +98,11 @@ def QLit.falsifier (l : QLit) : Nat × Bool :=
    else (if l.pos then vb l.idx else va l.idx), true)
 
 /-- W-LOSE terms that do not depend on φ: setting `x_i` both ways, unsetting it after
-    `y_i`, setting `x_{i+1}` before `x_i`, ending before Black's last choice. -/
+    `y_i`, setting `x_{i+1}` before `x_i`, ending before White's own last choice. The last
+    term names `x_{n-1}` rather than Black's `y_{n-1}`: White only moves right after Black
+    has chosen, so the two differ only after a move that already lost. In chess, Black's
+    attack can carry literals of White's variables either way, but its own only positively
+    (docs/PSPACE-PLAN.md, "Which exits `encode` needs"). -/
 def wFixed (n : Nat) : DNF :=
   (List.range n).flatMap (fun i =>
       [[(va i, true), (vb i, true)],
@@ -107,7 +111,7 @@ def wFixed (n : Nat) : DNF :=
     (List.range (n - 1)).flatMap (fun i =>
       [[(va (i + 1), true), (va i, false), (vb i, false)],
        [(vb (i + 1), true), (va i, false), (vb i, false)]]) ++
-    [[(4 * n, true), (vc (n - 1), false), (vd (n - 1), false)]]
+    [[(4 * n, true), (va (n - 1), false), (vb (n - 1), false)]]
 
 /-- White loses if it ends while the clause `cl` is false. -/
 def clauseTerm (n : Nat) (cl : List QLit) : List (Nat × Bool) :=
@@ -225,7 +229,7 @@ theorem mem_w2b {i : Nat} (hi : i + 1 < n) :
   exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _
     (List.mem_flatMap.mpr ⟨i, List.mem_range.mpr (by omega), by simp⟩)))
 
-theorem mem_w5 : [(4 * n, true), (vc (n - 1), false), (vd (n - 1), false)] ∈ (encode n φ).wLose := by
+theorem mem_w5 : [(4 * n, true), (va (n - 1), false), (vb (n - 1), false)] ∈ (encode n φ).wLose := by
   simp only [encode, wFixed]
   exact List.mem_append_left _ (List.mem_append_right _ (List.mem_singleton.mpr rfl))
 
@@ -268,7 +272,7 @@ theorem mem_wFixed {t : List (Nat × Bool)} (ht : t ∈ wFixed n) :
         t = [(vd i, true), (va i, false), (vb i, false)])) ∨
     (∃ i, i + 1 < n ∧ (t = [(va (i + 1), true), (va i, false), (vb i, false)] ∨
         t = [(vb (i + 1), true), (va i, false), (vb i, false)])) ∨
-    t = [(4 * n, true), (vc (n - 1), false), (vd (n - 1), false)] := by
+    t = [(4 * n, true), (va (n - 1), false), (vb (n - 1), false)] := by
   simp only [wFixed] at ht
   rcases List.mem_append.mp ht with h | h
   · rcases List.mem_append.mp h with h | h
@@ -438,8 +442,8 @@ theorem w_mid_loses (hn : 1 ≤ n) (hj : j < n) (hc : Cons n j xs ys α) {v : Na
             hc.b_ge k (by omega) (by omega)])
   · -- ending early
     exact holds_of_mem mem_w5 (by
-      simp [flip_apply, hc.z, vc_ne_z (by omega : n - 1 < n), vd_ne_z (by omega : n - 1 < n),
-        hc.c_ge (n - 1) (by omega) (by omega), hc.d_ge (n - 1) (by omega) (by omega)])
+      simp [flip_apply, hc.z, va_ne_z (by omega : n - 1 < n), vb_ne_z (by omega : n - 1 < n),
+        hc.a_ge (n - 1) (by omega) (by omega), hc.b_ge (n - 1) (by omega) (by omega)])
 
 /-- White's intended move in round `j < n` is safe. -/
 theorem w_mid_safe (hj : j < n) (hh : Half n j xs ys β) :
@@ -601,7 +605,7 @@ theorem w_end_z (hn : 1 ≤ n) (hwf : WF φ n) (hc : Cons n n xs ys α) :
     · cases hx : xs i <;> simp [ha i hi, hb i hi, hx]
     · cases hx : xs i <;> simp [ha i (by omega), hb i (by omega), hx]
     · cases hx : xs i <;> simp [ha i (by omega), hb i (by omega), hx]
-    · cases hy : ys (n - 1) <;> simp [hz, hcc (n - 1) (by omega), hd (n - 1) (by omega), hy]
+    · cases hx : xs (n - 1) <;> simp [hz, ha (n - 1) (by omega), hb (n - 1) (by omega), hx]
   have hlit : ∀ l : QLit, l.idx < n →
       (flip α (4 * n) l.falsifier.1 == l.falsifier.2) = !QLit.val xs ys l := by
     intro l hl

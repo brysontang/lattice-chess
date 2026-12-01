@@ -172,10 +172,12 @@ Start from a quantified Boolean formula $\exists x_0 \forall y_0 \cdots \exists 
 | $a_i \wedge b_i$ | set $x_i$ both ways |
 | $a_{i+1} \wedge \neg a_i \wedge \neg b_i$, $\ b_{i+1} \wedge \neg a_i \wedge \neg b_i$ | set $x_{i+1}$ before $x_i$ |
 | $c_i \wedge \neg a_i \wedge \neg b_i$, $\ d_i \wedge \neg a_i \wedge \neg b_i$ | unset $x_i$ after Black set $y_i$ |
-| $z \wedge \neg c_{n-1} \wedge \neg d_{n-1}$ | ended before Black's last choice |
+| $z \wedge \neg a_{n-1} \wedge \neg b_{n-1}$ | ended before choosing $x_{n-1}$ |
 | $z \wedge$ (every literal of $C$ is false), for each clause $C$ of $\varphi$ | ended with $\varphi$ false |
 
 In the last row, "$x_i$ is false" is $b_i$, "$\neg x_i$ is false" is $a_i$, "$y_i$ is false" is $d_i$ and "$\neg y_i$ is false" is $c_i$.
+
+The $z$ row names White's own last choice. "Ended before Black's last choice" ($z \wedge \neg c_{n-1} \wedge \neg d_{n-1}$) would do as well: White only moves right after Black has chosen, so the two differ only after a move that already lost. But in chess, Black's attack can carry literals of White's variables either way, while it carries its own variables only as positive literals.
 
 **B-LOSE** mirrors this for Black:
 - $c_i \wedge d_i$ (set $y_i$ both ways);

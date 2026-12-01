@@ -152,10 +152,10 @@ In Fraenkel and Lichtenstein's design such moves only matter inside an attack, w
 
 | formula (attacker) | literals of White's variables | literals of Black's variables |
 |---|---|---|
-| W-LOSE (Black) | both signs: Q, exits by guarding | positive, plus negative for c_{n−1}, d_{n−1}: Black's same-coloured queen |
+| W-LOSE (Black) | both signs: Q, exits by guarding | positive only: Black's same-coloured queen, one exit by blocking |
 | B-LOSE (White) | positive only: C, one exit by blocking | both signs: White's queen in Black's controller, by guarding |
 
-So a same-coloured queen needs two exits only in Black's last two controllers.
+So no same-coloured queen needs a second exit. W-LOSE used to end with "White ended before Black's last choice" (z ∧ ¬c_{n−1} ∧ ¬d_{n−1}), a negative literal of Black's own variables. It now reads "White ended before choosing x_{n−1}" (z ∧ ¬a_{n−1} ∧ ¬b_{n−1}). White only moves right after Black has chosen, so the two terms differ only after a move that already lost, and `G3.lean` proves every theorem with the new term.
 
 **The detour.** In the set-only game White can still falsify a negative literal (v, false) during Black's attack, by pushing v's pawn before that queen has left. Fraenkel and Lichtenstein's detour route lets the queen reach the old value's channel one move later, which costs Black exactly the tempo White spent. Here the detour can branch off the v-exit: from eT one step into the first segment of the not-v channel. Positive literals need no detour, because a variable cannot be unset.
 
@@ -369,7 +369,7 @@ The filter knows all of this. **Status:** z3 has found no walls for any layout t
    - C sits in Black's wall;
    - the clock square lies on the seam between the walls.
 
-   What is left to design is the core around the flip pawn and the exits, and the junction at the clock square. Black's controllers are the mirror image (`mirror` in `controller.mjs`: rotate the board and swap colours, checked with the engine). Black's last two need a second exit for the same-coloured queen.
+   What is left to design is the core around the flip pawn and the exits, and the junction at the clock square. Black's controllers are the mirror image (`mirror` in `controller.mjs`: rotate the board and swap colours, checked with the engine). ~~Black's last two need a second exit for the same-coloured queen~~: not since the end term names x_{n−1} (see "Which exits `encode` needs").
 
    In the global layout above, Q leaves upward and C downward. So C sits on a diagonal above the flip pawn and slides down through p0 once the pawn has pushed (`controller_layouts.py --down`). Under the rules of "Layouts", only compact layouts survive (2 with three stops, 16 with five), and z3 finds no walls for the four tried. The rule that bites is the capture rule on the queens' own lines.
 

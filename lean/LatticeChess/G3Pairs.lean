@@ -53,7 +53,7 @@ def wFixedP (n : Nat) : DNF :=
     (List.range (n - 1)).flatMap (fun i =>
       [[(va (i + 1), true), (va i, false), (vb i, false)],
        [(vb (i + 1), true), (va i, false), (vb i, false)]]) ++
-    [[(4 * n, true), (vc (n - 1), false), (vd (n - 1), false)]]
+    [[(4 * n, true), (va (n - 1), false), (vb (n - 1), false)]]
 
 /-- `bFixed` without the terms `c_i ∧ d_i`. -/
 def bFixedP (n : Nat) : DNF :=
