@@ -13,11 +13,15 @@ have to stay empty:
 - Qa on one of its exits sees E (where Ca stands once Qa has left) or Cb's home.
 Also, every move it needs must be a straight line that does not cross an occupied core square.
 
-    python3 scripts/design/paired_layouts.py [--box k]
+With `--lids pawn` (paired_controller.py's option) the lids are black pawns: they need no
+further black pieces, but they attack (-1,0) and (3,0), where C and E cannot stand.
+
+    python3 scripts/design/paired_layouts.py [--box k] [--lids pawn]
 """
 import sys
 
 K = int(sys.argv[sys.argv.index('--box') + 1]) if '--box' in sys.argv else 5
+LIDS = sys.argv[sys.argv.index('--lids') + 1] if '--lids' in sys.argv else None
 mir = lambda q: (2 - q[0], q[1])
 P0A, S_, P0B = (0, 0), (1, 1), (2, 0)
 ETA, EFA = (-1, 1), (0, 2)
@@ -29,6 +33,9 @@ CLUSTER = {(0, 1), (2, 1), (1, 2), (1, 0)}
 # rook would take it), and the bishop needs black pieces on (-1,0) and (-1,2).
 OCC = {P0A, S_, P0B} | CLUSTER | {(-1, 0), (-1, 2), (3, 0), (3, 2)}
 BLACK_ATTACKS = {(0, -1), (2, -1)}
+if LIDS == 'pawn':
+    OCC = {P0A, S_, P0B} | CLUSTER
+    BLACK_ATTACKS = {(0, -1), (2, -1), (-1, 0), (3, 0)}
 
 
 def line(a, b):

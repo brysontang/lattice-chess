@@ -30,8 +30,13 @@ Requirements in each state (as in merged_controller.py; --relaxed and --captures
 - Ca on E early is captured by Qa;
 - a_i set: Ca on p0a is safe, Qa then takes E, and nothing captures it there.
 
+The black pieces right above the flip pawns (the lids) hold the target in place. With `--lids
+pawn` they are black pawns: once a flip pawn has gone, its lid may push into the empty square, so
+the states "a_i set, lid in" and "b_i set, lid in" join the others, with every requirement of
+a_i set or b_i set; there Ca leaves by taking the lid on p0a.
+
     python3 scripts/design/paired_controller.py h c E [--relaxed] [--captures] [--clean]
-        [--size n] [--margin m] [--core | --finecore] [--show]
+        [--lids pawn] [--size n] [--margin m] [--core | --finecore] [--show]
     e.g. python3 scripts/design/paired_controller.py -2,0 0,-2 -1,-1 --relaxed --captures
 """
 import os
@@ -49,12 +54,13 @@ def opt(name, default):
     return sys.argv[sys.argv.index(name) + 1] if name in sys.argv else default
 
 
-args = [a for i, a in enumerate(sys.argv[1:], 1) if not a.startswith('--') and sys.argv[i - 1] not in ('--margin', '--size')]
+args = [a for i, a in enumerate(sys.argv[1:], 1) if not a.startswith('--') and sys.argv[i - 1] not in ('--margin', '--size', '--lids')]
 rel_h, rel_c, rel_E = (parse(a) for a in args[:3])
 RELAXED = '--relaxed' in sys.argv
 CAPTURES = '--captures' in sys.argv
 CLEAN = '--clean' in sys.argv
 FINE = '--finecore' in sys.argv
+LIDS = opt('--lids', None)
 N = int(opt('--size', '15'))
 M = int(opt('--margin', '2'))
 X0 = N // 2 - 1                      # p0a's file; s's file X0 + 1 is the axis of symmetry
@@ -65,6 +71,7 @@ p0a, s, p0b = at((0, 0)), at((1, 1)), at((2, 0))
 eTa, eFa = at((-1, 1)), at((0, 2))
 ha, ca, Ea = at(rel_h), at(rel_c), at(rel_E)
 eTb, eFb, hb, cb, Eb = mir(eTa), mir(eFa), mir(ha), mir(ca), mir(Ea)
+lidA, lidB = at((0, 1)), at((2, 1))
 
 # White's wall above the pawns' row, Black's below (outside the window only)
 bg = {(x, y): ('P' if y >= Y0 + 1 else 'p') for y in range(N) for x in range(N)}
@@ -72,7 +79,9 @@ bg[(N - 1, N - 1)] = 'K'
 bg[(0, 0)] = 'k'
 core = {p0a: 'P', p0b: 'P', s: 'r', eTa: '.', eFa: '.', eTb: '.', eFb: '.', ha: 'q', hb: 'q', ca: 'Q', cb: 'Q',
         Ea: '.', Eb: '.'}
-assert len(core) == 13, 'layout squares overlap'
+if LIDS:
+    core.update({lidA: 'p', lidB: 'p'})
+assert len(core) == (15 if LIDS else 13), 'layout squares overlap'
 bg.update(core)
 xs, ys = [q[0] for q in core], [q[1] for q in core]
 x0, x1 = max(1, min(xs) - M), min(N - 2, max(xs) + M)
@@ -94,7 +103,13 @@ region = [(x, y) for x in range(x0 - 2, x1 + 3) for y in range(y0 - 2, y1 + 3) i
 U = {}
 A = {p0a: '.', s: 'P'}
 B = {p0b: '.', s: 'P'}
-NAMES = {id(U): 'unset', id(A): 'a set', id(B): 'b set'}
+A2 = {p0a: 'p', s: 'P', lidA: '.'}       # a set, and the lid has pushed into p0a
+B2 = {p0b: 'p', s: 'P', lidB: '.'}
+# (name, state, which variable is set, the lid push Black may make there)
+STATES = [('unset', U, None, set()), ('a set', A, 'a', {(lidA, p0a)} if LIDS else set()),
+          ('b set', B, 'b', {(lidB, p0b)} if LIDS else set())]
+if LIDS:
+    STATES += [('a set, lid in', A2, 'a', set()), ('b set, lid in', B2, 'b', set())]
 
 
 def with_(state, qa='home', ca_='home'):
@@ -170,16 +185,17 @@ def quiet_only(over, side, allowed, vacated, lose_ok=None, extra=()):
             add(Not(e), f'{f} moves')
 
 
-for st in (U, A, B):
-    name = NAMES[id(st)]
-    pa = p0a if st is not A else s           # where the pawns stand
-    pb = p0b if st is not B else s
-    safe = {eFa} if st is U else ({eTa} if st is A else set())
+for name, st, setv, pushes in STATES:
+    pa = s if setv == 'a' else p0a           # where the pawns stand
+    pb = s if setv == 'b' else p0b
+    safe = {eFa} if setv is None else ({eTa} if setv == 'a' else set())
     guarded = {eTa, eFa} - safe
-    flips = {(p0a, s), (p0b, s)} if st is U else set()
-    # home, Black to move: only the Q's; Qa's strays lose it
+    flips = {(p0a, s), (p0b, s)} if setv is None else set()
+    # home, Black to move: only the Q's (and a lid's push); Qa's strays lose it
     GROUP[0] = f'{name}: home, only the queens move (Black)'
     for (f, t), e in groups(st, 'b').items():
+        if (f, t) in pushes:
+            continue
         if f not in (ha, hb):
             add(Not(e), f'{f} moves')
         elif not CAPTURES:
@@ -193,7 +209,7 @@ for st in (U, A, B):
             add(Implies(e, takes(with_(st, qa=t), 'w', t)), f'Qa on {t}')
     # home, White to move: only the C's and the flips
     GROUP[0] = f'{name}: home, only the C\'s and the flips (White)'
-    exit_ = p0a if st is A else None
+    exit_ = p0a if setv == 'a' else None
     for (f, t), e in groups(st, 'w').items():
         if (f, t) in flips:
             add(e, f'flip {f}')
@@ -203,11 +219,11 @@ for st in (U, A, B):
             add(Not(e), f'{f} moves')
         elif f == ca and t != exit_:
             add(Implies(e, takes(with_(st, ca_=t), 'b', t)), f'Ca on {t}')
-        if f in (ca, cb) and not CAPTURES:
+        if f in (ca, cb) and not CAPTURES and (f, t) != (ca, exit_):
             add(Not(And(e, is_opp(st, 'w', t))), f'{f}x{t}')
-    GROUP[0] = f'{name}: home, Ca reaches E' + (' and its exit' if st is A else '')
+    GROUP[0] = f'{name}: home, Ca reaches E' + (' and its exit' if setv == 'a' else '')
     can(st, 'w', ca, Ea)
-    if st is A:
+    if setv == 'a':
         can(st, 'w', ca, p0a)
     # Qa's exits
     GROUP[0] = f'{name}: Qa on a guarded exit is captured'
@@ -220,21 +236,23 @@ for st in (U, A, B):
         can(o, 'w', ca, Ea)
         GROUP[0] = f'{name}: Qa out, Ca on E, Black to move'
         o2 = with_(st, qa=e_, ca_=Ea)
-        quiet_only(o2, 'b', {e_, hb}, {ha, ca}, lose_ok={e_: 'q', hb: 'q'})
+        quiet_only(o2, 'b', {e_, hb}, {ha, ca}, lose_ok={e_: 'q', hb: 'q'}, extra=pushes)
     GROUP[0] = f'{name}: Ca on E early is captured'
     add(takes(with_(st, ca_=Ea), 'b', Ea))
 
-# a_i set: Ca leaves by p0a, which is safe; Qa then takes E, and nothing captures it there
-GROUP[0] = 'a set: Ca on p0a is safe'
-o = with_(A, ca_=p0a)
-add(Not(Gd.attacks(o, 'b', p0a)))
-GROUP[0] = 'a set: Ca on p0a, Black to move'
-quiet_only(o, 'b', {ha, hb}, {ca}, lose_ok={ha: 'q', hb: 'q'})
-can(o, 'b', ha, Ea)
-GROUP[0] = 'a set: Ca gone, Qa on E, White to move'
-o2 = with_(A, ca_=None, qa=Ea)
-add(Not(Gd.attacks(o2, 'w', Ea)))
-quiet_only(o2, 'w', {cb, p0b}, {ha, ca})
+# a_i set: Ca leaves by p0a (taking the lid there if it came in), which is safe; Qa then takes E,
+# and nothing captures it there
+for name, st, gone in [('a set', A, A)] + ([('a set, lid in', A2, {**A2, p0a: '.'})] if LIDS else []):
+    GROUP[0] = f'{name}: Ca on p0a is safe'
+    o = with_(st, ca_=p0a)
+    add(Not(Gd.attacks(o, 'b', p0a)))
+    GROUP[0] = f'{name}: Ca on p0a, Black to move'
+    quiet_only(o, 'b', {ha, hb}, {ca}, lose_ok={ha: 'q', hb: 'q'})
+    can(o, 'b', ha, Ea)
+    GROUP[0] = f'{name}: Ca gone, Qa on E, White to move'
+    o2 = with_(gone, ca_=None, qa=Ea)
+    add(Not(Gd.attacks(o2, 'w', Ea)))
+    quiet_only(o2, 'w', {cb, p0b}, {ha, ca})
 
 CORE = '--core' in sys.argv or FINE
 for nm, cs in GROUPS.items():
