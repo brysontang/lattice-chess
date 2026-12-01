@@ -20,6 +20,11 @@ and need Python 3 with `pip install z3-solver`. The JS engine and `npm test` do 
 - `altar.py`: the walls of an altar, where a clause's queens take a white pawn and are taken back
   by a line of white pieces, for any directions of the corridor, its exit and the line
   (`scripts/gadgets/altar.mjs`).
+- `delay.py`: the walls of a delay line, white pieces on a corridor that a queen eats one by one,
+  optionally repeating so that it can be made any length.
+- `mate.py`: the coup-de-grace channel, which ends at White's king; a queen that reaches one of its
+  junctions mates (`scripts/gadgets/mate.mjs`). The model has no king moves, so this script
+  writes them out.
 
 The model leaves out kings, double pushes, promotions and adaptive knights, so keep gadgets away
 from all of these. The JS engine is the ground truth: every board found here is re-checked by its

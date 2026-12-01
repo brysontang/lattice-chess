@@ -284,11 +284,16 @@ So **an altar has one rook: two queens in, one out.** A clause with more literal
 - one queen, at either stop, is held off for ever;
 - however the fight ends, White's pieces can never reach the corridor below A, so there is no backlash into the crossing region.
 
+**The coup de grace.** The queen that gets through rides a last channel to White's king ([`mate.py`](../scripts/design/mate.py), [`mate.mjs`](../scripts/gadgets/mate.mjs)). The channel is a hostile diagonal through White's wall that ends at the king, and each clause's exit crosses it at a junction, the one square of the channel where White cannot take a queen. A queen that stops at the junction sees the king down the channel: check, and it is mate. The king cannot step onto the channel, because a black pawn in White's wall guards the channel's square next to it; that also keeps the king from walking out in phase 1. `MATE_ROWS`, 19 × 19, is such a channel with one junction. The engine (`checkMate`, in `npm test`) confirms:
+- with no queen nobody moves, and White is not in check;
+- every square of the channel and the exit but the junction is lost;
+- a queen at the junction is checkmate.
+
 Still open:
-- delay lines of every length (a repeating pattern);
+- delay lines of every length: [`delay.py`](../scripts/design/delay.py) searches for walls that repeat along the line (a file cannot hold one: the pawns beside it would attack the queen on every square);
 - joining the corridor to the crossing region's clause diagonals, where queens wait at their islands rather than at stops by the altar;
-- trees of altars and the junctions between them;
-- the final channel to the king.
+- trees of altars and the junctions between them, and several junctions on one channel;
+- White's side: the mirror images, which `mirror` in `controller.mjs` gives.
 
 ## Next steps
 
@@ -322,5 +327,5 @@ Still open:
 3. Build the rest of the machine gadget by gadget with the z3 tool, checking each with the engine:
    - literal channels with one-way switches (the switch is already proved);
    - term channels with crossings: done as a region (`buildGrid`, see "Crossings"). Still open: joining it to the controllers and the altars, the mirror region for White's queens, and backlash (a white queen that enters Black's corridors can stop on some of their stops);
-   - altars: one rook each, done as a gadget (`ALTAR_ROWS`, see "Altars"). Still open: delay lines of every length, trees of altars, joining them to the crossing region, and the final mating channels.
+   - altars: one rook each, done as a gadget (`ALTAR_ROWS`, see "Altars"), and the coup-de-grace channel that ends in mate (`MATE_ROWS`). Still open: delay lines of every length, trees of altars, and joining them to the crossing region.
 4. Keep each deviation a small local fact where possible. Where only a race can settle it, use race lemmas like `RaceFamily.lean`.

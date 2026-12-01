@@ -17,6 +17,7 @@ import { check as checkController, checkController as checkMergedController, che
 import { check as checkSegments } from '../scripts/gadgets/segment.mjs';
 import { check as checkCrossings, checkCrossing, buildBoundary, switchDistances, CROSSINGS, buildGrid, checkGrid } from '../scripts/gadgets/crossing.mjs';
 import { ALTAR, checkAltar } from '../scripts/gadgets/altar.mjs';
+import { MATE, checkMate } from '../scripts/gadgets/mate.mjs';
 import { readFileSync } from 'node:fs';
 import { FIGURES } from '../scripts/figures.mjs';
 
@@ -368,6 +369,10 @@ test('PSPACE plan: a crossing region of files and diagonals, with islands as loc
 
 test('PSPACE plan: an altar with one rook lets two queens through in 4 moves and holds one off for ever', () => {
   assert.deepEqual(checkAltar(ALTAR), []);
+});
+
+test('PSPACE plan: the coup de grace: a queen that reaches the junction of the last channel mates', () => {
+  assert.deepEqual(checkMate(MATE), []);
 });
 
 test('PSPACE plan: mirror() gives the same position from the other side (Black\'s controllers)', () => {
