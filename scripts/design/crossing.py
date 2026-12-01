@@ -20,8 +20,9 @@ do not matter. X is lost in a through-crossing and a stop in an island. In a thr
 stop has a move onto the other corridor, so a queen can change corridors nowhere; with --late,
 such steps are allowed, as in Fraenkel and Lichtenstein's timing: a queen that steps across beside
 the crossing has stopped twice, so it reaches the other corridor one move late, like a false
-literal. Only the diagonal square and the file square just below X may do so: nothing can stop it
-there. With the corridors empty, neither side has a move.
+literal. Only the diagonal square and the file square just below X may do so (nothing can stop it
+there), or with --anystep any stop: with the centre lost, changing corridors takes three moves
+anyway. With the corridors empty, neither side has a move.
 --seam d: (with --hostile) White's wall starts d rows above X's row and Black's lies below it, so
 the corridors run on into Black's wall.
 --checker: (with --hostile) below the diagonal corridor the fixed wall is the pawn checkerboard,
@@ -36,7 +37,7 @@ taking a wall piece, if that loses it at once (an empty square there is a dead s
 attacks).
 
     python3 scripts/design/crossing.py A B kind [arm] [--captures] [--hostile] [--seam d]
-        [--offset dx,dy] [--margin m] [--late] [--checker] [--core]
+        [--offset dx,dy] [--margin m] [--late [--anystep]] [--checker] [--core]
         e.g. 0,1 1,1 through 2 --hostile --captures --checker --late
 A and B are directions (dx,dy); kind is island or through.
 """
@@ -177,6 +178,7 @@ if HOSTILE:
     A_LINE = {t for t in line if (t[0] - X[0]) * A[1] == (t[1] - X[1]) * A[0]}
     # the diagonal square and the file square just below X: no wall stops a queen stepping across
     # between them (docs/PSPACE-PLAN.md, "Crossings"), so --late allows it
+    LATE = '--late' in sys.argv
     D = A if A[0] else B
     BESIDE = {(X[0] - D[0], X[1] - D[1]) if D[1] > 0 else (X[0] + D[0], X[1] + D[1]), (X[0], X[1] - 1)}
     if OFFSET != (0, 0):
@@ -192,7 +194,7 @@ if HOSTILE:
             # except, with --late, between the two squares just below X
             for t in along(s):
                 if (t != X or OFFSET != (0, 0)) and t in lost and (t in A_LINE) != (s in A_LINE) \
-                        and not ('--late' in sys.argv and {s, t} == BESIDE):
+                        and not (LATE and ({s, t} == BESIDE or '--anystep' in sys.argv)):
                     add(f'no turn {s}-{t}', Or(lost[s], lost[t]))
     if OFFSET == (0, 0):
         add('centre', lost[X] if KIND == 'through' else Not(lost[X]))

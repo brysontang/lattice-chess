@@ -331,8 +331,9 @@ test('PSPACE plan: guarded segments (channels and hostile lines) behave exactly,
 });
 
 test('PSPACE plan: channel crossings (islands and through-crossings) behave exactly', () => {
-  // an island of two diagonals, and the all-pawn through-crossing of a file and a diagonal on the
-  // boundary of White's wall and the checkerboard, at several sizes (crossing.mjs)
+  // islands (two diagonals; a file and a diagonal), the all-pawn through-crossing of a file and a
+  // diagonal on the boundary of White's wall and the checkerboard, and the crossing of two
+  // diagonals of opposite colours, at several sizes (crossing.mjs)
   assert.equal(checkCrossings({ quiet: true }), true);
   // the one sidestep beside the crossing is forced: without the timing allowance it is reported
   const c = buildBoundary(20, [9, 11]);

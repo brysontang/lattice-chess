@@ -11,9 +11,10 @@
  * capture that loses it at once). A queen slides past lost squares from stop to stop.
  * - island: X is a stop, so a queen may stop there and turn onto the other corridor;
  * - through: X is lost, and no stop has a move onto the other corridor, so a queen can pass X but
- *   cannot change corridors. With `late`, a queen may step across between the two squares just
- *   below X (`besideX`): it has stopped beside the crossing first, so it reaches the other
- *   corridor one move late. For a file and a diagonal this pair is unavoidable (see the plan).
+ *   cannot change corridors. With `late`, a queen may step across from a stop on one corridor
+ *   to the other: it has stopped beside the crossing first, so it reaches the other corridor one
+ *   move late (switchDistances checks this). For a file and a diagonal one such step, between
+ *   the squares just below X (`besideX`), is unavoidable (see the plan).
  * With the corridors empty, neither side has any move.
  */
 import { pathToFileURL } from 'node:url';
@@ -44,18 +45,18 @@ export function cleanCapture(rows, turn, sq) {
 }
 
 /** The squares of the two corridors: the runs of empty squares on the lines through X. */
-export function corridors(rows, { X, A, B }) {
+export function corridors(rows, { X, A, B, XB = X }) {
   const N = rows.length;
   const empty = (x, y) => x >= 0 && y >= 0 && x < N && y < N && rows[N - 1 - y][x] === '.';
-  const lineOf = (d) => {
-    const out = [key(X)];
+  const lineOf = (d, c) => {
+    const out = [key(c)];
     for (const s of [1, -1]) {
-      let [x, y] = [X[0] + s * d[0], X[1] + s * d[1]];
+      let [x, y] = [c[0] + s * d[0], c[1] + s * d[1]];
       while (empty(x, y)) { out.push(key([x, y])); x += s * d[0]; y += s * d[1]; }
     }
     return out;
   };
-  return { a: lineOf(A), b: lineOf(B) };
+  return { a: lineOf(A, X), b: lineOf(B, XB) };
 }
 
 /**
@@ -112,9 +113,9 @@ export function queenDistance(rows, from, to) {
  * Engine check of a crossing. Returns { errs, stops }: the failures (empty when every requirement
  * holds) and the stops found among the corridor squares within `arm` of X (the others are lost).
  */
-export function checkCrossing(rows, { X, A, B, arm, kind, late = false }) {
+export function checkCrossing(rows, { X, A, B, XB = X, arm, kind, late = false }) {
   const errs = [];
-  const { a, b } = corridors(rows, { X, A, B });
+  const { a, b } = corridors(rows, { X, A, B, XB });
   const all = new Set([...a, ...b]);
   const near = [...all].filter(s => { const [x, y] = sqOf(s); return Math.abs(x - X[0]) <= arm && Math.abs(y - X[1]) <= arm; }).sort();
   const along = (s) => {
@@ -148,18 +149,17 @@ export function checkCrossing(rows, { X, A, B, arm, kind, late = false }) {
       if (!reach.has(m.to) || m.cap) {
         // off the corridors: it must lose the queen at once
         if (!cleanCapture(variant(rows, { [s]: '.', [m.to]: 'q' }), 'w', m.to)) errs.push(`queen on ${s}: ${m.cap ? 'its capture on' : 'its move to'} ${m.to} does not lose it`);
-      } else if (kind === 'through' && s !== key(X) && m.to !== key(X) && !mine.includes(m.to) && !cleanCapture(variant(rows, { [m.to]: 'q' }), 'w', m.to)) {
-        // a step across beside X is allowed with `late` (the queen arrives a move late), but
-        // only between the two squares that cannot be helped
-        const pair = besideX(X, A, B);
-        if (!(late && pair.includes(s) && pair.includes(m.to))) errs.push(`queen on ${s}: turns onto the other corridor at ${m.to}`);
+      } else if (kind === 'through' && !late && s !== key(X) && m.to !== key(X) && !mine.includes(m.to) && !cleanCapture(variant(rows, { [m.to]: 'q' }), 'w', m.to)) {
+        // a step across from one corridor onto the other (with `late` allowed: with the centre
+        // lost it makes the queen a move late, which check() confirms with switchDistances)
+        errs.push(`queen on ${s}: turns onto the other corridor at ${m.to}`);
       }
     }
     for (const t of reach) if (!got.some(m => m.from === s && m.to === t)) errs.push(`queen on ${s}: cannot reach ${t}`);
     const theirs = moves({ [s]: 'q' }, 'w');
     if (theirs.length) errs.push(`queen on ${s}: White moves ${theirs.map(m => m.from + (m.cap ? 'x' : '-') + m.to).join(' ')}`);
   }
-  if (kind === 'through' && stops.includes(key(X))) errs.push(`a queen stopping on X = ${key(X)} is not lost`);
+  if (kind === 'through' && key(XB) === key(X) && stops.includes(key(X))) errs.push(`a queen stopping on X = ${key(X)} is not lost`);
   if (kind === 'island' && !stops.includes(key(X))) errs.push(`X = ${key(X)} is not a stop`);
   return { errs, stops };
 }
@@ -237,6 +237,37 @@ export const CROSSINGS = [
   },
 ];
 
+/**
+ * A through-crossing of two diagonals of opposite colours, which share no square: A is y = x and B
+ * is y = N - 1 - x (N even), crossing between the four squares of a block. White's wall lies above
+ * both, Black's wall below both, and the two side wedges are pawn checkerboards (black right under
+ * B on the left, right under A on the right). Two white rooks above the block defend the white
+ * pawns a queen could take by moving straight through it. A queen changes diagonals only by stopping
+ * first and stepping across the block: three moves, one more than at an island.
+ */
+export function buildOpposite(N, { seam = 3 } = {}) {
+  const S = N - 1, c = (S - 1) / 2;
+  // (the corridors stop a row below the top, where the pawn that ends each is defended)
+  const onA = (x, y) => y === x && y >= seam && y <= N - 3;
+  const onB = (x, y) => y === S - x && y >= seam && y <= N - 3;
+  const g = Array.from({ length: N }, (_, y) => Array.from({ length: N }, (_, x) => {
+    if (onA(x, y) || onB(x, y)) return '.';
+    if (y < seam) return 'p';
+    if (y === N - 1) return 'P';
+    const aboveA = y > x, aboveB = y > S - x;
+    if (aboveA && aboveB) return 'P';
+    if (!aboveA && !aboveB) return 'p';
+    return (x + y) % 2 === (aboveA ? 0 : 1) ? 'p' : 'P';
+  }));
+  g[c + 3][c] = 'R';
+  g[c + 3][c + 1] = 'R';
+  g[N - 1][c] = 'K';
+  g[0][c] = 'k';
+  const rows = [];
+  for (let y = N - 1; y >= 0; y--) rows.push(g[y].join(''));
+  return { rows, X: [c, c], XB: [c, c + 1], A: [1, 1], B: [1, -1] };
+}
+
 /** The boundary through-crossings at several sizes, both ways round. */
 export function boundaryFamily() {
   const out = [];
@@ -245,6 +276,7 @@ export function boundaryFamily() {
       const X = [Math.floor(N / 2) - 1, Math.floor(N / 2) + 1];
       out.push({ name: `through-crossing on the boundary, ${N}x${N}${flip ? ', mirrored' : ''}`, arm: 3, kind: 'through', late: true, ...buildBoundary(N, X, { flip }) });
     }
+    out.push({ name: `diagonals of opposite colours, ${N}x${N}`, arm: 3, kind: 'through', late: true, ...buildOpposite(N) });
   }
   return out;
 }
@@ -255,7 +287,7 @@ export function boundaryFamily() {
  * changes corridors there arrives a move late.
  */
 export function switchDistances(c) {
-  const [a1, a2] = corridorEnds(c.rows, c.X, c.A), [b1, b2] = corridorEnds(c.rows, c.X, c.B);
+  const [a1, a2] = corridorEnds(c.rows, c.X, c.A), [b1, b2] = corridorEnds(c.rows, c.XB ?? c.X, c.B);
   return [[a1, [b1, b2]], [a2, [b1, b2]], [b1, [a1, a2]], [b2, [a1, a2]]].map(([f, t]) => queenDistance(c.rows, f, t));
 }
 
