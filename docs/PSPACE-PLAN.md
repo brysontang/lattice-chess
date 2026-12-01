@@ -362,6 +362,34 @@ A pushed lid rules out more than it seems:
 
 The filter knows all of this. **Status:** z3 has found no walls for any layout that passes it. With pawn lids, the cores run to dozens of requirements, so no single rule is to blame. The search is still running; the constant above makes it optional.
 
+## A tiny instance
+
+The smallest QBF that uses every kind of term is ∃x₀ ∀y₀ (x₀ ∨ y₀) ∧ (x₀ ∨ ¬y₀), which is true (x₀ = 1). With n = 1, `encode` gives White the variables a₀, b₀ and the end marker z, Black c₀ and d₀, and these terms:
+
+| formula | term | why | literal queens |
+|---|---|---|---|
+| W-LOSE | a₀ ∧ b₀ (∧ K) | x₀ set both ways | Qa₀ by eT, Qb₀ by eT, the constant's Q |
+| W-LOSE | c₀ ∧ ¬a₀ ∧ ¬b₀ | y₀ set before x₀ | Black's own C in c₀'s controller, Qa₀ by eF, Qb₀ by eF |
+| W-LOSE | d₀ ∧ ¬a₀ ∧ ¬b₀ | likewise | the same with d₀ |
+| W-LOSE | z ∧ ¬a₀ ∧ ¬b₀ | ended before choosing x₀ | Qz by eT, Qa₀ by eF, Qb₀ by eF |
+| W-LOSE | z ∧ b₀ ∧ d₀ | ended with x₀ ∨ y₀ false | Qz, Qb₀ by eT, Black's C in d₀'s controller |
+| W-LOSE | z ∧ b₀ ∧ c₀ | ended with x₀ ∨ ¬y₀ false | Qz, Qb₀ by eT, Black's C in c₀'s controller |
+| B-LOSE | c₀ ∧ d₀ (∧ K) | y₀ set both ways | White's queens in c₀'s and d₀'s controllers by eT, the constant's C |
+| B-LOSE | z ∧ ¬c₀ ∧ ¬d₀ | y₀ unset after the end | White's C in z's controller, White's queens in c₀'s and d₀'s controllers by eF |
+
+So the board holds six controllers: White's for a₀, b₀ and z, Black's for c₀ and d₀ (mirrored), and the constant. Black's crossing region has eight literal channels (a₀, ¬a₀, b₀, ¬b₀, z, c₀, d₀, K) and six clause files with 18 islands. White's has six literal channels and two clause files with 6 islands. Every term has three literals, so every altar is `FILE_ALTAR_ROWS` and no term needs a delay line of its own. Channels nobody uses (¬z, and White's a₀ and b₀ for n = 1) end short of the region, as in Fraenkel and Lichtenstein.
+
+**Timing, as in Fraenkel and Lichtenstein (§3).** Let k be the most literals in a term (here 3), and t the moves a literal queen needs from home to its clause channel. For them t = 8: two in the controller, one to the switch, four in it, one onto the clause channel. Say the term holds after White's move. Then Black brings its l queens onto the clause channel in lt moves. White takes j of them at the altar, which costs Black j + 1 capture moves. The survivor rides a delay line of (k − l)t and two more moves to mate, kt + j + 3 moves in all. Meanwhile White's queen in the controller the first queen left enters White's clock channel, whose delay line makes White's mate take kt + j + 3 moves too. Black moves first, so Black wins by one move. If the term is false, some queen needs t + 1 moves, and White wins by one. Here t is the moves from Q's home to the clause file: the exit, the stops of the channel, the switch, one move along the literal diagonal to the island (a queen slides past any number of empty squares), one onto the file. Every literal route must take exactly t moves.
+
+**What is missing, in the order to build it:**
+1. **The region with literal diagonals.** A generator on top of `buildGrid` that lays out the literal diagonals, the clause files with islands from a list of terms, and caps the files that lead nowhere. `fileclause.mjs` has one diagonal and one clause file so far.
+2. **Altars side by side.** Each clause file runs up to its own `FILE_ALTAR_ROWS`, at the same height, and their exits run parallel to junctions on one coup-de-grace channel. `MATE_ROWS` has one junction.
+3. **Controller to region.** A hostile corridor from each exit's first stop (`runStops`) up to its literal diagonal, through a one-way switch (`Switch.lean`), all of length t. The two channels of `CONTROLLER_GLOBAL_ROWS` leave on neighbouring diagonals, so one of them must turn away to reach a literal diagonal of its own.
+4. **Clocks.** From each clock square E a channel to the enemy king: White's down through White's region, Black's up through Black's. Each crosses the clause files' region as one more file, so every crossing is a through-crossing, and carries a delay line. File delay lines do not exist yet (`delay.mjs` has diagonal ones).
+5. **White's side.** The mirror image (`mirror`), with the white region below the controllers and the black king at the bottom.
+
+The engine cannot solve a board this size, but it can check every part in place: walls frozen, corridors lost or stops, each controller's scenarios, each route's length, each altar's fight, and the intended play line from the first move to mate.
+
 ## Next steps
 
 1. Rebuild the controller from guarded segments (above):
