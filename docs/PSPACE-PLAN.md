@@ -233,11 +233,33 @@ What the searches found:
 
 So a white pawn beside the file bars black pawns from both sides two rows higher. Through every white pawn there, the bar climbs on two rows at a time. It stops only at a row with no white pawn on either side: two dead squares facing each other, or, at a crossing, a dead square facing the diagonal's square. Each through-crossing has a white pawn diagonally below its centre, and every crossing needs black pawns beside the file just under the diagonal. So several crossings on one file need dead squares placed to stop these bars.
 
-**What this means for the layout.** Crossings of files and diagonals need Black's wall close below, or the checkerboard all the way down to it. Walls of pawns keep White above:
-- White's wall above the checkerboard above Black's wall, along rows or along diagonals;
-- between two walls side by side, a file corridor, which separates any two walls.
+**What this means for the layout.** Each kind of crossing fixes the walls around it:
+- a file through a diagonal: White's wall above the diagonal, the checkerboard below;
+- two diagonals of opposite colours: White's wall above both, Black's wall below both, checkerboards in the side wedges;
+- an island of a file and a diagonal: Black's wall a few rows below.
 
-So two parallel clause diagonals cannot both carry this structure with only pawn walls between them. Between them the checkerboard would sit above White's wall, which needs a seam of bishops ("Walls" above). The global layout is the next question: where the clause channels run, and how each crossing reaches Black's wall.
+Pawn walls keep White above. White's wall can sit over the checkerboard, and the checkerboard over Black's wall, along rows or along diagonals. The checkerboard over White's wall needs a seam of bishops; Black's wall never sits directly over White's. A file separates any two walls side by side. So between two clause diagonals, the checkerboard under the upper one must give way to the White's wall over the lower one, through a seam, and every file crosses that seam. Beside the file the bar argument then forces one answerable square: White takes a queen there, and Black takes back with a pawn. The searches for two crossings on one file with clean captures only all fail; a 15 × 15 board has no room for the seam anyway.
+
+An answerable square still costs the queen. A queen is in a corridor only after leaving its controller, which has started the other side's clock. So losing it, even for a pawn, only matters inside a race. The pawn moves it frees stay inside Black's own corridors there, where they only slow Black down.
+
+**The crossing region.** `buildGrid` lays out files (literal channels) six squares apart and (1,1) diagonals (clause channels) far apart. Between two files, each strip is a stack of walls:
+- White's wall above each diagonal and the checkerboard below it;
+- halfway down to the next diagonal, a seam of bishops where the checkerboard sits on White's wall;
+- below the last diagonal, the checkerboard down to Black's wall.
+
+Every crossing is then a through-crossing: the boundary crossing above. Because the seams lie halfway between the diagonals, every crossing has the same surroundings. So one island patch fits them all. z3 found it inside the grid ([`grid_patch.py`](../scripts/design/grid_patch.py)), and it changes just seven squares around the crossing:
+- a black pawn replaces the white pawn that attacked the centre;
+- three white rooks stand beside the file above the diagonal;
+- three squares are left empty.
+
+The engine checks whole grids (`checkGrid`): with the corridors empty nobody moves, every corridor square near a crossing is lost or a proper stop, and the timing holds at every crossing (2 moves to change corridors at an island, at least 3 at a through-crossing). In a 59 × 59 grid with three diagonals, nine files and six islands, all thirteen interior crossings pass. That includes two islands on one file and islands on neighbouring files of one diagonal. The board edges are not part of the design, since in the machine corridors end in other gadgets; at the top edge two corridor ends still leave a capture that is not lost.
+
+**A global layout this allows.** The mirror image of a grid (rotate the board and swap colours) is a crossing region for White's queens, and it also has White's wall on top and Black's at the bottom. The grid can also end in White's wall instead of Black's: a seam of bishops below its last diagonal. So the board can be stacked as follows, top to bottom:
+1. the white king in White's wall;
+2. Black's crossing region, its clause diagonals leading up to the altars and the white king;
+3. the controllers, along a seam of White's wall on Black's. Each black queen Q sits in White's wall, with its literal channels running up into the region above. Each white queen C sits in Black's wall, with its channels running down;
+4. White's crossing region, the mirror of Black's;
+5. the black king in Black's wall.
 
 ## Next steps
 
@@ -250,6 +272,6 @@ So two parallel clause diagonals cannot both carry this structure with only pawn
 2. ~~Prove the lemma that `encode`'s games keep their value when variables can only be set.~~ Done: `encodeS_correct` in `G3.lean`.
 3. Build the rest of the machine gadget by gadget with the z3 tool, checking each with the engine:
    - literal channels with one-way switches (the switch is already proved);
-   - term channels with crossings (single crossings done, see "Crossings"). Next comes the global layout of the crossing region: several clause diagonals crossing several files, each crossing within reach of Black's wall;
+   - term channels with crossings: done as a region (`buildGrid`, see "Crossings"). Still open: joining it to the controllers and the altars, the mirror region for White's queens, and backlash (a white queen that enters Black's corridors can stop on some of their stops);
    - altars, delay lines and the final mating channels.
 4. Keep each deviation a small local fact where possible. Where only a race can settle it, use race lemmas like `RaceFamily.lean`.

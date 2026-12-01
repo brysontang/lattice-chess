@@ -15,6 +15,8 @@ and need Python 3 with `pip install z3-solver`. The JS engine and `npm test` do 
 - `crossing.py`: the walls of a channel crossing, an island or a through-crossing, in Black's own
   wall or (`--hostile`) in White's wall as Fraenkel and Lichtenstein's corridors run
   (`scripts/gadgets/crossing.mjs`).
+- `grid_patch.py`: a local patch of walls around one crossing of a whole crossing region (the
+  island patch of `buildGrid` in `crossing.mjs`); the region is read from a JSON file of rows.
 
 The model leaves out kings, double pushes, promotions and adaptive knights, so keep gadgets away
 from all of these. The JS engine is the ground truth: every board found here is re-checked by its

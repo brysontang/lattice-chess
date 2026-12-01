@@ -85,7 +85,7 @@ export function corridorEnds(rows, X, d) {
  * moves and the queen stops only where it is not lost (squares of `to` count as stops). Captures
  * are left out: from a stop they lose the queen (checkCrossing checks that).
  */
-export function queenDistance(rows, from, to) {
+export function queenDistance(rows, from, to, max = Infinity) {
   const target = new Set(to);
   const lostAt = new Map();
   const lost = (s) => {
@@ -94,14 +94,14 @@ export function queenDistance(rows, from, to) {
   };
   const seen = new Set([from]);
   let frontier = [from];
-  for (let d = 1; frontier.length; d++) {
+  for (let d = 1; frontier.length && d <= max; d++) {
     const next = [];
     for (const s of frontier) {
       for (const m of legal(variant(rows, { [s]: 'q' }), 'b').map(parse)) {
         if (m.from !== s || m.cap || seen.has(m.to)) continue;
         if (target.has(m.to)) return d;
         seen.add(m.to);
-        if (!lost(m.to)) next.push(m.to);
+        if (d < max && !lost(m.to)) next.push(m.to);
       }
     }
     frontier = next;
@@ -113,7 +113,7 @@ export function queenDistance(rows, from, to) {
  * Engine check of a crossing. Returns { errs, stops }: the failures (empty when every requirement
  * holds) and the stops found among the corridor squares within `arm` of X (the others are lost).
  */
-export function checkCrossing(rows, { X, A, B, XB = X, arm, kind, late = false }) {
+export function checkCrossing(rows, { X, A, B, XB = X, arm, kind, late = false, answerable = false }) {
   const errs = [];
   const { a, b } = corridors(rows, { X, A, B, XB });
   const all = new Set([...a, ...b]);
@@ -137,8 +137,10 @@ export function checkCrossing(rows, { X, A, B, XB = X, arm, kind, late = false }
     if (ms.length) errs.push(`corridors empty: ${side === 'w' ? 'White' : 'Black'} moves ${ms.map(m => m.from + (m.cap ? 'x' : '-') + m.to).join(' ')}`);
   }
   const stops = [];
+  // a queen is lost where White takes it at once; with `answerable`, even if Black can take back
+  const lostAt = (r, sq) => cleanCapture(r, 'w', sq) || (answerable && legal(r, 'w').map(parse).some(m => m.to === sq));
   for (const s of near) {
-    if (cleanCapture(variant(rows, { [s]: 'q' }), 'w', s)) continue; // lost
+    if (lostAt(variant(rows, { [s]: 'q' }), s)) continue; // lost
     stops.push(s);
     if (attacked(s)) errs.push(`queen on ${s}: neither lost nor safe`);
     const reach = along(s);
@@ -148,7 +150,7 @@ export function checkCrossing(rows, { X, A, B, XB = X, arm, kind, late = false }
       if (m.from !== s) { errs.push(`queen on ${s}: Black ${m.from}${m.cap ? 'x' : '-'}${m.to}`); continue; }
       if (!reach.has(m.to) || m.cap) {
         // off the corridors: it must lose the queen at once
-        if (!cleanCapture(variant(rows, { [s]: '.', [m.to]: 'q' }), 'w', m.to)) errs.push(`queen on ${s}: ${m.cap ? 'its capture on' : 'its move to'} ${m.to} does not lose it`);
+        if (!lostAt(variant(rows, { [s]: '.', [m.to]: 'q' }), m.to)) errs.push(`queen on ${s}: ${m.cap ? 'its capture on' : 'its move to'} ${m.to} does not lose it`);
       } else if (kind === 'through' && !late && s !== key(X) && m.to !== key(X) && !mine.includes(m.to) && !cleanCapture(variant(rows, { [m.to]: 'q' }), 'w', m.to)) {
         // a step across from one corridor onto the other (with `late` allowed: with the centre
         // lost it makes the queen a move late, which check() confirms with switchDistances)
@@ -161,6 +163,42 @@ export function checkCrossing(rows, { X, A, B, XB = X, arm, kind, late = false }
   }
   if (kind === 'through' && key(XB) === key(X) && stops.includes(key(X))) errs.push(`a queen stopping on X = ${key(X)} is not lost`);
   if (kind === 'island' && !stops.includes(key(X))) errs.push(`X = ${key(X)} is not a stop`);
+  return { errs, stops };
+}
+
+/**
+ * Engine check of a whole region of corridors (`squares`, the empty corridor squares): with the
+ * corridors empty neither side moves, and every corridor square is lost (White takes a black queen
+ * there at once; cleanly unless `answerable`) or a stop, where the queen moves only along straight
+ * runs of corridor squares or loses itself, and White has no move. Returns { errs, stops }.
+ */
+export function checkCorridors(rows, squares, { answerable = false, only = null } = {}) {
+  const errs = [];
+  const all = new Set(squares);
+  const moves = (over, turn) => legal(variant(rows, over), turn).map(parse);
+  const lostAt = (r, sq) => cleanCapture(r, 'w', sq) || (answerable && legal(r, 'w').map(parse).some(m => m.to === sq));
+  for (const side of ['w', 'b']) {
+    const ms = moves({}, side);
+    if (ms.length) errs.push(`corridors empty: ${side === 'w' ? 'White' : 'Black'} moves ${ms.map(m => m.from + (m.cap ? 'x' : '-') + m.to).join(' ')}`);
+  }
+  const stops = [];
+  for (const s of only ?? squares) {
+    if (lostAt(variant(rows, { [s]: 'q' }), s)) continue;
+    stops.push(s);
+    if (moves({ [s]: 'r' }, 'w').some(m => m.to === s)) errs.push(`queen on ${s}: neither lost nor safe`);
+    const reach = new Set();
+    for (const [dx, dy] of DIRS) {
+      let [x, y] = sqOf(s);
+      for (;;) { x += dx; y += dy; if (!all.has(key([x, y]))) break; reach.add(key([x, y])); }
+    }
+    const got = moves({ [s]: 'q' }, 'b');
+    for (const m of got) {
+      if (m.from !== s) { errs.push(`queen on ${s}: Black ${m.from}${m.cap ? 'x' : '-'}${m.to}`); continue; }
+      if ((m.cap || !reach.has(m.to)) && !lostAt(variant(rows, { [s]: '.', [m.to]: 'q' }), m.to)) errs.push(`queen on ${s}: ${m.cap ? 'its capture on' : 'its move to'} ${m.to} does not lose it`);
+    }
+    const theirs = moves({ [s]: 'q' }, 'w');
+    if (theirs.length) errs.push(`queen on ${s}: White moves ${theirs.map(m => m.from + (m.cap ? 'x' : '-') + m.to).join(' ')}`);
+  }
   return { errs, stops };
 }
 
@@ -268,6 +306,107 @@ export function buildOpposite(N, { seam = 3 } = {}) {
   return { rows, X: [c, c], XB: [c, c + 1], A: [1, 1], B: [1, -1] };
 }
 
+/**
+ * A region where several files cross several (1,1) diagonals, all through-crossings. Between two
+ * files a strip is a stack of layers: White's wall above each diagonal, the checkerboard below it
+ * (black right under the diagonal), and between that checkerboard and the White's wall above the
+ * next diagonal a seam of bishops (empty squares on the checkerboard's black squares, white bishops
+ * under them). Below the last diagonal the checkerboard sits on Black's wall (rows below `yb`).
+ * Strips are `files` apart; the files run from row yb + 2 up, on a black pawn. Diagonals are
+ * y - x = o for o in `diags` (decreasing), at least strip width + 6 apart.
+ * Where a seam meets a file, one file square is answerable: White takes a queen there and Black
+ * takes back with a pawn (see the plan, "Beside a file").
+ */
+// The island patch for buildGrid, found by z3 inside the grid (scripts/design/grid_patch.py),
+// as changes relative to the crossing X: a black pawn replaces the white pawn that attacks X, three
+// white rooks guard the file squares a queen can reach from X, and three squares are left empty.
+const ISLAND = [[-2, 2, 'R'], [1, 2, '.'], [-2, 1, 'R'], [-2, 0, 'R'], [1, -1, 'p'], [2, -1, '.'], [2, -2, '.']];
+
+export function buildGrid({ N, files, diags, yb, islands = [] }) {
+  const pb = (((diags[diags.length - 1] - 1) % 2) + 2) % 2;
+  for (const a of files) if ((a + yb) % 2 !== pb) throw new Error(`file ${a}: its cap would touch white pawns (choose yb of the other parity)`);
+  const fileSet = new Set(files);
+  const edges = [-1, ...files, N];
+  const strip = (x) => files.filter(a => a < x).length;
+  const at = (x, y) => {
+    if (y <= yb) return 'p';
+    if (y === N - 1) return 'P';
+    // files end two rows above Black's wall, on a black pawn (white pawns next to Black's wall are
+    // undefended, so no queen may reach them)
+    if (fileSet.has(x)) return y >= yb + 3 && y <= N - 2 ? '.' : y === yb + 2 ? 'p' : at0(x, y);
+    return at0(x, y);
+  };
+  const at0 = (x, y) => {
+    const t = y - x;
+    if (diags.includes(t) && y >= yb + 3) return '.';
+    if (t > diags[0]) return 'P';
+    const j = diags.findIndex((o, k) => t < o && (k === diags.length - 1 || t > diags[k + 1]));
+    const black = (((diags[j] - 1) % 2) + 2) % 2;
+    const C = (x + y) % 2 === black ? 'p' : 'P';
+    if (j === diags.length - 1) return C;
+    const i = strip(x), lo = edges[i] + 1, hi = edges[i + 1] - 1;
+    // the seam: halfway between the two diagonals' crossings of this strip, so that it is far from
+    // every crossing (all crossings then have the same surroundings)
+    let r = Math.floor((hi + diags[j + 1] + 4 + lo + diags[j] - 2) / 2);
+    const edge = fileSet.has(lo - 1) ? lo : hi; // a column beside a file holds pawns in the seam row
+    if ((edge + r) % 2 === black) r++;
+    if (r - 1 <= yb + 1) return C;
+    if (y > r) return C;
+    if (y === r) return (x + y) % 2 === black ? '.' : 'P';
+    if (y === r - 1) return (x + r) % 2 === black ? 'B' : 'P';
+    return 'P';
+  };
+  const g = Array.from({ length: N }, (_, y) => Array.from({ length: N }, (_, x) => at(x, y)));
+  // above each file's top end: a white pawn defended from beside the file, or a black bishop
+  for (const a of files) if (g[N - 2][a - 1] === 'p' && g[N - 2][a + 1] === 'p') g[N - 1][a] = 'b';
+  // beyond each diagonal's top end (on the top row): a black pawn that cannot move, or else a
+  // white pawn defended by a white pawn beside the end
+  for (const o of diags) {
+    const xt = N - 2 - o;
+    if (xt < 0 || xt + 2 >= N) continue;
+    if (g[N - 2][xt + 1] !== '.' && 'p.'.includes(g[N - 2][xt + 2])) g[N - 1][xt + 1] = 'p';
+    else g[N - 2][xt + 2] = 'P';
+  }
+  for (const [x0, y0] of islands) for (const [dx, dy, c] of ISLAND) g[y0 + dy][x0 + dx] = c;
+  g[N - 1][0] = 'K';
+  g[0][N - 1] = 'k';
+  const rows = [];
+  for (let y = N - 1; y >= 0; y--) rows.push(g[y].join(''));
+  const corridors = [];
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (g[y][x] === '.' && (fileSet.has(x) || diags.includes(y - x))) corridors.push(key([x, y]));
+  const isle = new Set(islands.map(key));
+  const crossings = [];
+  for (const a of files) for (const o of diags) {
+    if (a + o >= yb + 2 && a + o <= N - 2) crossings.push({ X: [a, a + o], kind: isle.has(key([a, a + o])) ? 'island' : 'through' });
+  }
+  return { rows, corridors, crossings };
+}
+
+/**
+ * Engine check of a grid from buildGrid: with the corridors empty nobody moves; every corridor
+ * square within `arm` of a crossing in `at` (default: all crossings) is lost (answerable captures
+ * allowed) or a stop; an island's centre is a stop and changing corridors there takes 2 moves; a
+ * through-crossing's centre is lost and changing corridors there takes at least 3.
+ */
+export function checkGrid(g, { arm = 2, at = null } = {}) {
+  const errs = [];
+  const which = at ? g.crossings.filter(c => at.some(x => key(x) === key(c.X))) : g.crossings;
+  const near = g.corridors.filter(s => {
+    const [x, y] = sqOf(s);
+    return which.some(c => Math.abs(x - c.X[0]) <= arm && Math.abs(y - c.X[1]) <= arm);
+  });
+  errs.push(...checkCorridors(g.rows, g.corridors, { answerable: true, only: near }).errs);
+  for (const c of which) {
+    const k = key(c.X);
+    const lost = legal(variant(g.rows, { [k]: 'q' }), 'w').some(m => m.endsWith('x' + k));
+    // (searched to depth 2 only: an island needs exactly 2 moves, a through-crossing more)
+    const d = switchDistances({ rows: g.rows, X: c.X, A: [0, 1], B: [1, 1] }, 2);
+    if (c.kind === 'island' && (lost || d.some(v => v !== 2))) errs.push(`island at ${k}: centre ${lost ? 'lost' : 'a stop'}, changing corridors takes ${d.join(' ')}`);
+    if (c.kind === 'through' && (!lost || d.some(v => v <= 2))) errs.push(`through-crossing at ${k}: centre ${lost ? 'lost' : 'a stop'}, changing corridors takes ${d.join(' ')}`);
+  }
+  return errs;
+}
+
 /** The boundary through-crossings at several sizes, both ways round. */
 export function boundaryFamily() {
   const out = [];
@@ -286,9 +425,9 @@ export function boundaryFamily() {
  * An island takes 2 (stop on X, slide on); a through-crossing must take at least 3, so a queen that
  * changes corridors there arrives a move late.
  */
-export function switchDistances(c) {
+export function switchDistances(c, max = Infinity) {
   const [a1, a2] = corridorEnds(c.rows, c.X, c.A), [b1, b2] = corridorEnds(c.rows, c.XB ?? c.X, c.B);
-  return [[a1, [b1, b2]], [a2, [b1, b2]], [b1, [a1, a2]], [b2, [a1, a2]]].map(([f, t]) => queenDistance(c.rows, f, t));
+  return [[a1, [b1, b2]], [a2, [b1, b2]], [b1, [a1, a2]], [b2, [a1, a2]]].map(([f, t]) => queenDistance(c.rows, f, t, max));
 }
 
 export function check({ quiet = false } = {}) {

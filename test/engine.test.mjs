@@ -15,7 +15,7 @@ import { check as checkWalk } from '../scripts/gadgets/walk.mjs';
 import { check as checkController, checkController as checkMergedController, CONTROLLER_ROWS, mirror, legal }
   from '../scripts/gadgets/controller.mjs';
 import { check as checkSegments } from '../scripts/gadgets/segment.mjs';
-import { check as checkCrossings, checkCrossing, buildBoundary, switchDistances, CROSSINGS } from '../scripts/gadgets/crossing.mjs';
+import { check as checkCrossings, checkCrossing, buildBoundary, switchDistances, CROSSINGS, buildGrid, checkGrid } from '../scripts/gadgets/crossing.mjs';
 import { readFileSync } from 'node:fs';
 import { FIGURES } from '../scripts/figures.mjs';
 
@@ -342,6 +342,15 @@ test('PSPACE plan: channel crossings (islands and through-crossings) behave exac
   // timing: changing corridors takes 2 queen moves at an island, 3 at the through-crossing
   assert.deepEqual(switchDistances({ ...c, kind: 'through' }), [3, 3, 3, 3]);
   for (const i of CROSSINGS) assert.deepEqual(switchDistances(i), [2, 2, 2, 2], i.name);
+});
+
+test('PSPACE plan: a crossing region of files and diagonals, with islands as local patches', () => {
+  // two islands on one file, islands on neighbouring files of a diagonal, through-crossings between
+  const g = buildGrid({ N: 47, files: [5, 11, 17, 23, 29, 35, 41], diags: [30, 9], yb: 3, islands: [[11, 20], [17, 26], [23, 32], [5, 35]] });
+  const kinds = Object.fromEntries(g.crossings.map(c => [c.X.join(','), c.kind]));
+  assert.deepEqual(kinds, { '5,35': 'island', '5,14': 'through', '11,41': 'through', '11,20': 'island', '17,26': 'island', '23,32': 'island', '29,38': 'through', '35,44': 'through' });
+  // every crossing away from the top edge (the board edges are not part of the design)
+  assert.deepEqual(checkGrid(g, { at: g.crossings.filter(c => c.X[1] <= 41).map(c => c.X), arm: 3 }), []);
 });
 
 test('PSPACE plan: mirror() gives the same position from the other side (Black\'s controllers)', () => {
