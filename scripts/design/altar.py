@@ -236,10 +236,13 @@ for j in range(1, NB + 2):
     if j <= NB:
         src = BAT[j - 1]
         allowed = {(src, A)} | {(src, BAT[i]) for i in range(j - 1)}
+        if PAWNBAT:
+            # the pawns beside the file take back in either order
+            allowed |= {(BAT[i], A) for i in range(j - 1, NB)}
         if LOOSE:
             # no other white piece can take on A
             for f, cond in Gd.attackers(over, 'w', A):
-                if f != src:
+                if f != src and not (PAWNBAT and f in BAT):
                     add(f'capture {j}: no other recapture' + f' [{f}]' * FINE, Not(cond))
         else:
             only(f'capture {j}: White only recaptures', over, 'w', allowed)
@@ -254,8 +257,10 @@ for j in range(1, NB + 2):
             quiet |= {(BAT[j], BAT[i]) for i in range(j)}
         if not LOOSE:
             only(f'recapture {j}: White quiet', after, 'w', quiet)
-        else:
-            # no other piece may step into the battery line, where it would join the battery
+        elif not PAWNBAT:
+            # no other piece may step into the battery line, where it would join the battery (a
+            # pawn battery reloads from the pawns below it, but each reload costs White a move,
+            # and the queen on A runs on meanwhile)
             line = set(BAT) | {A}
             for (f, t), e in groups(after, 'w').items():
                 if t in line and f not in line:
