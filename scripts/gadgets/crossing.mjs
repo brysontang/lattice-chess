@@ -16,6 +16,11 @@
  *   move late (switchDistances checks this). For a file and a diagonal one such step, between
  *   the squares just below X (`besideX`), is unavoidable (see the plan).
  * With the corridors empty, neither side has any move.
+ *
+ * The boards: islands found by z3 (CROSSINGS), the all-pawn through-crossing of a file and a
+ * diagonal on the boundary of White's wall and the checkerboard (buildBoundary), the crossing of two
+ * diagonals of opposite colours (buildOpposite), and whole regions of files and diagonals with
+ * islands as a local patch (buildGrid, checkGrid).
  */
 import { pathToFileURL } from 'node:url';
 import { load } from './race.mjs';
@@ -306,22 +311,24 @@ export function buildOpposite(N, { seam = 3 } = {}) {
   return { rows, X: [c, c], XB: [c, c + 1], A: [1, 1], B: [1, -1] };
 }
 
-/**
- * A region where several files cross several (1,1) diagonals, all through-crossings. Between two
- * files a strip is a stack of layers: White's wall above each diagonal, the checkerboard below it
- * (black right under the diagonal), and between that checkerboard and the White's wall above the
- * next diagonal a seam of bishops (empty squares on the checkerboard's black squares, white bishops
- * under them). Below the last diagonal the checkerboard sits on Black's wall (rows below `yb`).
- * Strips are `files` apart; the files run from row yb + 2 up, on a black pawn. Diagonals are
- * y - x = o for o in `diags` (decreasing), at least strip width + 6 apart.
- * Where a seam meets a file, one file square is answerable: White takes a queen there and Black
- * takes back with a pawn (see the plan, "Beside a file").
- */
 // The island patch for buildGrid, found by z3 inside the grid (scripts/design/grid_patch.py),
 // as changes relative to the crossing X: a black pawn replaces the white pawn that attacks X, three
 // white rooks guard the file squares a queen can reach from X, and three squares are left empty.
 const ISLAND = [[-2, 2, 'R'], [1, 2, '.'], [-2, 1, 'R'], [-2, 0, 'R'], [1, -1, 'p'], [2, -1, '.'], [2, -2, '.']];
 
+/**
+ * A crossing region: files (literal channels) cross (1,1) diagonals (clause channels). Between two
+ * files a strip is a stack of walls: White's wall above each diagonal, the checkerboard below it
+ * (black right under the diagonal), and halfway down to the next diagonal a seam of bishops (empty
+ * squares on the checkerboard's black squares, white bishops under them). Below the last diagonal
+ * the checkerboard sits on Black's wall (rows up to `yb`). Every crossing is a through-crossing;
+ * `islands` lists the crossings that get the island patch instead.
+ * Files are 6 apart and run from row yb + 3 up, on a black pawn; diagonals are y - x = o for o in
+ * `diags` (decreasing), 21 apart in the grids tested (the seams then lie far from every crossing,
+ * so every crossing has the same surroundings).
+ * Where a seam meets a file, one file square is answerable: White takes a queen there and Black
+ * takes back with a pawn (see the plan, "Beside a file").
+ */
 export function buildGrid({ N, files, diags, yb, islands = [] }) {
   const pb = (((diags[diags.length - 1] - 1) % 2) + 2) % 2;
   for (const a of files) if ((a + yb) % 2 !== pb) throw new Error(`file ${a}: its cap would touch white pawns (choose yb of the other parity)`);
