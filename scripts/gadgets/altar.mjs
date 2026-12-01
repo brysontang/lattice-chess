@@ -101,8 +101,10 @@ export function forces(rows, goal, k, { only = () => true, memo = new Map() } = 
   const id = `${k}:${rows.join('/')}`;
   if (memo.has(id)) return memo.get(id);
   let win = false;
-  for (const mv of legal(rows, 'b')) {
-    if (!only(rows, mv)) continue;
+  // captures first: the winning line is usually made of them, and the search stops at a win
+  const moves = legal(rows, 'b').filter(mv => only(rows, mv));
+  moves.sort((a, b) => Number(b.includes('x')) - Number(a.includes('x')));
+  for (const mv of moves) {
     const r1 = apply(rows, mv);
     if (goal(r1)) { win = true; break; }
     if (k === 1) continue;

@@ -25,7 +25,9 @@ Requirements (the intended line; altar.mjs re-checks the whole fight by solving 
 - --final: once the queen has passed, White has no move.
 
 Options: --pawnbat (with --in 0,1): the queens come up a file that ends at A, and the pawns beside
-the file just below A take back; --checker puts the pawn checkerboard below the incoming diagonal, as in the crossing
+the file just below A take back; with --loose, only the pawn below an emptied battery square may
+step into it (any other piece there would guard A and the exit beyond it), and nothing may step
+onto the file below A; --checker puts the pawn checkerboard below the incoming diagonal, as in the crossing
 region (a clause diagonal cannot leave it, see the plan); --delaypieces lets z3 choose the delay pieces among white pawns, bishops and rooks (by
 default pawns); --dgap g leaves the exit's first g squares lost, before the delay line;
 --robust k asks for k white attackers on every square where a queen is lost (a queen
@@ -48,7 +50,7 @@ import os
 import sys
 sys.path.insert(0, os.path.dirname(__file__))
 from z3 import And, Or, Not, Implies, Bool, If, Sum
-from gadget_sat import Gadget
+from gadget_sat import Gadget, CODE
 
 
 def opt(name, default):
@@ -244,6 +246,12 @@ for j in range(1, NB + 2):
             for f, cond in Gd.attackers(over, 'w', A):
                 if f != src and not (PAWNBAT and f in BAT):
                     add(f'capture {j}: no other recapture' + f' [{f}]' * FINE, Not(cond))
+            if PAWNBAT:
+                near = set(BAT) | {(A[0], A[1] - t) for t in (1, 2)}
+                for (f, t), e in groups(over, 'w').items():
+                    if t in near and t != f:
+                        pawn = Gd.is_(Gd.content(f, over), [CODE['P']]) if f == (t[0], t[1] - 1) else False
+                        add(f'capture {j}: only pawns reload' + f' [{f}-{t}]' * FINE, Implies(e, pawn))
         else:
             only(f'capture {j}: White only recaptures', over, 'w', allowed)
         add(f'capture {j}: White can recapture', groups(over, 'w')[(src, A)])
@@ -258,13 +266,21 @@ for j in range(1, NB + 2):
         if not LOOSE:
             only(f'recapture {j}: White quiet', after, 'w', quiet)
         elif not PAWNBAT:
-            # no other piece may step into the battery line, where it would join the battery (a
-            # pawn battery reloads from the pawns below it, but each reload costs White a move,
-            # and the queen on A runs on meanwhile)
+            # no other piece may step into the battery line, where it would join the battery
             line = set(BAT) | {A}
             for (f, t), e in groups(after, 'w').items():
                 if t in line and f not in line:
                     add(f'recapture {j}: nothing joins the battery' + f' [{f}-{t}]' * FINE, Not(e))
+        else:
+            # a pawn battery may reload: the pawn below an emptied battery square pushes up, which
+            # costs White a move while the queen on A runs on, and a pawn there sees nothing of the
+            # exit. No other piece may step into the battery's squares or onto the file below A,
+            # where it would guard A and, through A, the exit
+            near = set(BAT) | {(A[0], A[1] - t) for t in (1, 2)}
+            for (f, t), e in groups(after, 'w').items():
+                if t in near and t != f:
+                    pawn = Gd.is_(Gd.content(f, after), [CODE['P']]) if f == (t[0], t[1] - 1) else False
+                    add(f'recapture {j}: only pawns reload' + f' [{f}-{t}]' * FINE, Implies(e, pawn))
         only(f'recapture {j}: Black frozen', after, 'b', set())
     else:
         if not LOOSE:
