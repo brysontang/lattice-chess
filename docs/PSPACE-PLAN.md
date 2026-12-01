@@ -326,7 +326,7 @@ The last check keeps the queens to the file because several queens in the region
 
 Four-literal terms need a third recapture. A bishop behind one of the pawns fails: z3 finds no walls, and on the side of the exit the bishop would see through A into it. A bishop diagonally above A, on the side away from the exit, works (`--b 3`): it touches A and sees neither the file nor the exit. `FILE_ALTAR4_ROWS` in the same region lets four queens through in exactly 6 moves against every defence, and holds off any three kept to the file.
 
-Two-literal terms then need care. In `encode`'s W-LOSE the terms have three literals or four (the clause terms: the end marker and three falsifiers), except the terms "x_i set both ways", and B-LOSE likewise. A tree of altars cannot help, since every altar on a file takes three queens or more. Instead, the controllers could make those moves impossible: if pushing one of x_i's two flip pawns blocks the other, White can never set x_i both ways. In G₃ that move loses at once, so removing it does not change who wins: `encodeP_correct` in [`G3Pairs.lean`](../lean/LatticeChess/G3Pairs.lean) proves it, and `encodeP_terms_long` that every remaining term then has at least three literals.
+Two-literal terms then need care. In `encode`'s W-LOSE the terms have three literals or four (the clause terms: the end marker and three falsifiers), except the terms "x_i set both ways", and B-LOSE likewise. A tree of altars cannot help, since every altar on a file takes three queens or more. Instead, the controllers could make those moves impossible: if pushing one of x_i's two flip pawns blocks the other, White can never set x_i both ways. In G₃ that move loses at once, so removing it does not change who wins: `encodeP_correct` in [`G3Pairs.lean`](../lean/LatticeChess/G3Pairs.lean) proves it, and `encodeP_terms_long` that every remaining term then has at least three literals. A simpler way turned out to be a constant third literal (see "Two-literal terms" below).
 
 **A layout this suggests.** The crossing region with literal diagonals and clause files, islands where a literal is in a clause. Above the region each clause file runs on into White's wall and ends at its altar, at the same height for all clauses. The exits leave up and to the right and run parallel, so none crosses another clause's file (a file cannot cross a diagonal in solid White's wall). They pass through delay lines that even out the timing, to junctions on the coup-de-grace channel.
 
@@ -334,6 +334,33 @@ Still open:
 - joining the corridor to the crossing region's clause diagonals, where queens wait at their islands rather than at stops by the altar (see above);
 - trees of altars, where one altar's exit crosses the next altar's corridor at an island of two diagonals, and several clauses' exits on one coup-de-grace channel. Two diagonals of the same colour cannot cross through, so the altars must be staggered so that no exit crosses another clause's corridor;
 - White's side: the mirror images, which `mirror` in `controller.mjs` gives.
+
+## Two-literal terms
+
+The terms "x_i set both ways" (a_i ∧ b_i in W-LOSE, c_i ∧ d_i in B-LOSE) have two literals, and every file altar takes three queens or more. There are two ways out: give those terms a third literal that is always true, or make the moves impossible on the board.
+
+**A constant.** A controller whose flip pawn has already pushed is a constant. Its Q's v exit is always open, and so is its C's exit. Its Q can be the third queen of every term a_i ∧ b_i, and its C the third queen of every term c_i ∧ d_i. A literal queen serves every term it occurs in, since an attacker needs only one term, so one constant controller is enough. It is `CONTROLLER_GLOBAL_ROWS` in its set state, which the engine already checks, channels and clocks included.
+
+Its clocks matter. A queen with no clock would give its side free waiting moves, and a waiting move is not harmless: if Black could pass, White would have to choose x_{i+1} before Black chose y_i. With a constant controller, releasing its queen lets the other queen onto the clock square, as everywhere else. Every term then has three literals or more, provided every clause has two. So `encode`'s own games can be played, and `G3Pairs` is not needed.
+
+**The one-way controller.** The other way makes "set x_i both ways" impossible. A pair of White's variables, a_i (x_i set true) and b_i (x_i set false), shares one black target T on a square s. Two white flip pawns Fa and Fb stand diagonally below it, on p0a and p0b. Setting a_i is Fa taking T, and setting b_i is Fb taking T. Once one of them stands on s, the other has nothing left to take. Each variable keeps a merged controller (for a_i; b_i is the mirror image about s's file):
+- **eTa**, Q's exit for "a_i true", is the square Fa guards from home besides s. It is safe once Fa has gone;
+- **eFa**, Q's exit for "a_i false", is a square a pawn on s guards. It is safe only while neither pawn has moved. A pair's negative literals only ever occur together ("x_i unset"), so that is all a false literal needs;
+- **C's exit** is p0a, which Fa leaves when it takes T.
+
+[`paired_controller.py`](../scripts/design/paired_controller.py) asks z3 for symmetric walls that meet the merged controller's requirements in every state. [`paired_layouts.py`](../scripts/design/paired_layouts.py) first lists the layouts (Q's home, C's home, E) that pass necessary conditions, and [`paired.mjs`](../scripts/gadgets/paired.mjs) would check a solution with the engine.
+
+T must not move. A bishop, pawn or queen on s would attack the flip pawns, and a knight would need eight black pieces around it. So T is a rook, and its four neighbours hold black pieces. The two above the flip pawns, the lids, are the hard part:
+- a rook or queen there would take the flip pawn, and a knight would move into an exit;
+- a bishop fits, but it needs black pieces on its two free diagonals, and those need more. z3 finds no walls for the 16 most compact layouts with bishop lids, and the unsat cores show this growing blob of black pieces leaving the queens no room;
+- a black pawn needs nothing, since the flip pawn blocks it and its captures fall on black pieces. But once its flip pawn has gone, the lid can push into the empty square. `--lids pawn` allows that push and adds the states "a_i set, lid in" and "b_i set, lid in", with every requirement of the set states. There C leaves by taking the lid.
+
+A pushed lid rules out more than it seems:
+- it must go no further, so a piece stands below each flip pawn, and C cannot come up the file onto p0 as in `CONTROLLER_GLOBAL_ROWS`;
+- it attacks the two squares diagonally below p0a, so C and E cannot stand there;
+- no white piece can attack the square it left, so no black queen may see that square from home.
+
+The filter knows all of this. **Status:** z3 has found no walls for any layout that passes it. With pawn lids, the cores run to dozens of requirements, so no single rule is to blame. The search is still running; the constant above makes it optional.
 
 ## Next steps
 
@@ -370,5 +397,5 @@ Still open:
    - altars: one rook each, done as a gadget (`ALTAR_ROWS`, see "Altars"), with delay lines of every length from 3 (`delay.mjs`) and the coup-de-grace channel that ends in mate (`MATE_ROWS`); the three together are engine-checked end to end (`attack.mjs`). The next step is joining them to the crossing region. A clause diagonal cannot leave the checkerboard, so the plan is to swap roles (see "Altars"):
      - a region generator with literal diagonals, clause files that run on up into White's wall, and the other files capped where needed. `buildGrid` freezes only with a file every six columns across the board and diagonals about 15 apart (N = 48 with diagonals 33, 18 and 3 checks clean), so the generator should build on it rather than edit its output;
      - ~~the file altar checked inside a region~~ done for one literal diagonal (`fileclause.mjs`): three queens waiting on the clause file get through in 5 moves, four through the four-queen altar in 6. Still open: the queens arriving from their islands on several literal diagonals, and the exit's way on to a delay line and the coup-de-grace channel;
-     - ~~a lemma that removing "x_i set both ways" from `encode`'s games keeps their value~~ done: `encodeP_correct` in `G3Pairs.lean`. Every term then has at least three literals (`encodeP_terms_long`), so every file altar takes three queens or more. The controllers must make those moves impossible, for instance by giving each pair of variables one piece with two moves.
+     - ~~a lemma that removing "x_i set both ways" from `encode`'s games keeps their value~~ done: `encodeP_correct` in `G3Pairs.lean`. Every term then has at least three literals (`encodeP_terms_long`), so every file altar takes three queens or more. ~~The controllers must make those moves impossible~~: a constant controller gives those terms a third literal instead (see "Two-literal terms"); the one-way controller that would make the moves impossible has no walls so far.
 4. Keep each deviation a small local fact where possible. Where only a race can settle it, use race lemmas like `RaceFamily.lean`.
