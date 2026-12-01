@@ -59,10 +59,6 @@ export function corridors(rows, { X, A, B }) {
 }
 
 /**
- * Engine check of a crossing. Returns { errs, stops }: the failures (empty when every requirement
- * holds) and the stops found among the corridor squares within `arm` of X (the others are lost).
- */
-/**
  * The pair of squares beside a crossing of a file and a diagonal where a queen can always step
  * across: the diagonal square just below X, and the file square just below X.
  */
@@ -72,6 +68,50 @@ export function besideX(X, A, B) {
   return [key(below), key([X[0], X[1] - 1])];
 }
 
+/** The two end squares of the corridor through X in direction d. */
+export function corridorEnds(rows, X, d) {
+  const N = rows.length;
+  const empty = (x, y) => x >= 0 && y >= 0 && x < N && y < N && rows[N - 1 - y][x] === '.';
+  return [1, -1].map(s => {
+    let [x, y] = X;
+    while (empty(x + s * d[0], y + s * d[1])) { x += s * d[0]; y += s * d[1]; }
+    return key([x, y]);
+  });
+}
+
+/**
+ * Fewest black queen moves from `from` to a square of `to` on the board `rows`, where nothing else
+ * moves and the queen stops only where it is not lost (squares of `to` count as stops). Captures
+ * are left out: from a stop they lose the queen (checkCrossing checks that).
+ */
+export function queenDistance(rows, from, to) {
+  const target = new Set(to);
+  const lostAt = new Map();
+  const lost = (s) => {
+    if (!lostAt.has(s)) lostAt.set(s, cleanCapture(variant(rows, { [s]: 'q' }), 'w', s));
+    return lostAt.get(s);
+  };
+  const seen = new Set([from]);
+  let frontier = [from];
+  for (let d = 1; frontier.length; d++) {
+    const next = [];
+    for (const s of frontier) {
+      for (const m of legal(variant(rows, { [s]: 'q' }), 'b').map(parse)) {
+        if (m.from !== s || m.cap || seen.has(m.to)) continue;
+        if (target.has(m.to)) return d;
+        seen.add(m.to);
+        if (!lost(m.to)) next.push(m.to);
+      }
+    }
+    frontier = next;
+  }
+  return Infinity;
+}
+
+/**
+ * Engine check of a crossing. Returns { errs, stops }: the failures (empty when every requirement
+ * holds) and the stops found among the corridor squares within `arm` of X (the others are lost).
+ */
 export function checkCrossing(rows, { X, A, B, arm, kind, late = false }) {
   const errs = [];
   const { a, b } = corridors(rows, { X, A, B });
@@ -209,10 +249,23 @@ export function boundaryFamily() {
   return out;
 }
 
+/**
+ * Timing: from an end of either corridor, the fewest queen moves to an end of the other corridor.
+ * An island takes 2 (stop on X, slide on); a through-crossing must take at least 3, so a queen that
+ * changes corridors there arrives a move late.
+ */
+export function switchDistances(c) {
+  const [a1, a2] = corridorEnds(c.rows, c.X, c.A), [b1, b2] = corridorEnds(c.rows, c.X, c.B);
+  return [[a1, [b1, b2]], [a2, [b1, b2]], [b1, [a1, a2]], [b2, [a1, a2]]].map(([f, t]) => queenDistance(c.rows, f, t));
+}
+
 export function check({ quiet = false } = {}) {
   let ok = true;
   for (const c of [...CROSSINGS, ...boundaryFamily()]) {
     const { errs, stops } = checkCrossing(c.rows, c);
+    const dist = switchDistances(c);
+    if (c.kind === 'island' && dist.some(d => d !== 2)) errs.push(`changing corridors takes ${dist.join(' ')} moves, not 2`);
+    if (c.kind === 'through' && dist.some(d => d < 3)) errs.push(`changing corridors takes only ${Math.min(...dist)} moves`);
     ok &&= errs.length === 0;
     if (!quiet || errs.length) console.log(`${errs.length ? 'FAIL' : 'OK  '} ${c.name} (stops ${stops.join(' ')})${errs.length ? '\n  ' + errs.join('\n  ') : ''}`);
   }

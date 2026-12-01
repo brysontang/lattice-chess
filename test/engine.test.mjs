@@ -15,7 +15,7 @@ import { check as checkWalk } from '../scripts/gadgets/walk.mjs';
 import { check as checkController, checkController as checkMergedController, CONTROLLER_ROWS, mirror, legal }
   from '../scripts/gadgets/controller.mjs';
 import { check as checkSegments } from '../scripts/gadgets/segment.mjs';
-import { check as checkCrossings, checkCrossing, buildBoundary } from '../scripts/gadgets/crossing.mjs';
+import { check as checkCrossings, checkCrossing, buildBoundary, switchDistances, CROSSINGS } from '../scripts/gadgets/crossing.mjs';
 import { readFileSync } from 'node:fs';
 import { FIGURES } from '../scripts/figures.mjs';
 
@@ -338,6 +338,9 @@ test('PSPACE plan: channel crossings (islands and through-crossings) behave exac
   const c = buildBoundary(20, [9, 11]);
   const { errs } = checkCrossing(c.rows, { ...c, arm: 3, kind: 'through' });
   assert.deepEqual(errs.sort(), ['queen on 8,10: turns onto the other corridor at 9,10', 'queen on 9,10: turns onto the other corridor at 8,10']);
+  // timing: changing corridors takes 2 queen moves at an island, 3 at the through-crossing
+  assert.deepEqual(switchDistances({ ...c, kind: 'through' }), [3, 3, 3, 3]);
+  for (const i of CROSSINGS) assert.deepEqual(switchDistances(i), [2, 2, 2, 2], i.name);
 });
 
 test('PSPACE plan: mirror() gives the same position from the other side (Black\'s controllers)', () => {
