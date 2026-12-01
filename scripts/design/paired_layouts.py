@@ -102,7 +102,9 @@ def layouts():
                     continue
                 core_a = {ETA, EFA, h, c, E}
                 core_b = {mir(q) for q in core_a}
-                if core_a & core_b or (core_a | core_b) & OCC or {c, E} & BLACK_ATTACKS:
+                # with bishop lids, Qa itself may be the black piece the lid needs on (-1,2)
+                occ = OCC - {h, mir(h)} if (LIDS != 'pawn' and h == (-1, 2)) else OCC
+                if core_a & core_b or (core_a | core_b) & occ or {c, E} & BLACK_ATTACKS:
                     continue
                 need = {}
                 ok = True
