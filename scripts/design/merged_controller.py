@@ -30,7 +30,7 @@ With --captures, a queen at home may also capture a wall piece, if the
 other side can then capture it at once (the stray queen is lost, as on any other square).
 
     python3 scripts/design/merged_controller.py h c E [--relaxed] [--captures] [--clean] [--channels]
-        [--runs K [--global]] [--ownline] [--size n] [--margin m] [--core]
+        [--runs K [--global] [--vdir dx,dy] [--ndir dx,dy]] [--ownline] [--size n] [--margin m] [--core]
     python3 scripts/design/merged_controller.py h c G H ...   (separate clock squares)
     e.g.  python3 scripts/design/merged_controller.py 1,-3 0,-1 2,-3 --channels --margin 3
 """
@@ -48,7 +48,7 @@ def parse(s):
 # A layout is given relative to the flip pawn's square p0 = (0,0), as listed by
 # controller_layouts.py: Q's home h, C's home c and the clock square E. The exits are on the file
 # beside the pawn: eT = (dx,1), eF = (dx,2) with dx = +1 or -1, taken from h's side.
-args = [a for i, a in enumerate(sys.argv[1:], 1) if not a.startswith('--') and sys.argv[i - 1] not in ('--margin', '--fix', '--size', '--runs')]
+args = [a for i, a in enumerate(sys.argv[1:], 1) if not a.startswith('--') and sys.argv[i - 1] not in ('--margin', '--fix', '--size', '--runs', '--vdir', '--ndir')]
 RELAXED = '--relaxed' in sys.argv
 CAPTURES = '--captures' in sys.argv
 CLEAN = '--clean' in sys.argv
@@ -379,6 +379,9 @@ if '--runs' in sys.argv:
     # white king lie above, White's region and the black king below
     UP = [d for d in DIRS8 if d[1] > 0] if '--global' in sys.argv else DIRS8
     DOWN = [d for d in DIRS8 if d[1] < 0] if '--global' in sys.argv else DIRS8
+    # (--vdir, --ndir) fix the direction of the v and not-v channels, so that they part at once
+    dir_of = lambda name: [tuple(int(t) for t in sys.argv[sys.argv.index(name) + 1].split(','))] if name in sys.argv else UP
+    VDIR, NDIR = dir_of('--vdir'), dir_of('--ndir')
     core_sqs = {p0, p1, eT, eF, h, c, G, H}
 
     def reach(over, side, f, t):
@@ -407,11 +410,11 @@ if '--runs' in sys.argv:
 
     oU, oS = with_(UNSET, q=eF), with_(SET, q=eT)
     GROUP[0] = 'runs: not-v leaves eF'
-    pick('n', runs(eF, UP), lambda t: And(
+    pick('n', runs(eF, NDIR), lambda t: And(
         Not(can_capture(with_(UNSET, q=t), 'w', t)), Not(can_capture(with_(UNSET, q=t, c=G), 'w', t)),
         Not(reach(UNSET, 'b', h, t)), Not(reach(SET, 'b', h, t)), Not(reach(oS, 'b', eT, t))))
     GROUP[0] = 'runs: v leaves eT'
-    pick('v', runs(eT, UP), lambda t: And(
+    pick('v', runs(eT, VDIR), lambda t: And(
         Not(can_capture(with_(SET, q=t), 'w', t)), Not(can_capture(with_(SET, q=t, c=G), 'w', t)),
         Not(reach(UNSET, 'b', h, t)), Not(reach(SET, 'b', h, t)), Not(reach(oU, 'b', eF, t))))
     GROUP[0] = "runs: C's channel leaves p0"
