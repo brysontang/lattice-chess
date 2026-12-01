@@ -73,17 +73,25 @@ for d, c in ((A, X), (B, XB)):
         for s in (1, -1):
             t = (c[0] + s * k * d[0], c[1] + s * k * d[1])
             # (--hostile: the corridors run on to the edge of the board, clear of the kings' boxes)
-            lo = 2 if SEAMED else SEAM if CHECKER else SEAM + 2
+            lo = 2 if SEAMED else SEAM if (CHECKER or '--allchecker' in sys.argv) else SEAM + 2
             if not HOSTILE or (0 <= t[0] < N and lo <= t[1] < N - 1):
                 line.add(t)
 bg = {(x, y): ('P' if y >= SEAM else 'p') for y in range(N) for x in range(N)}
-if CHECKER:
+ALLCHECKER = '--allchecker' in sys.argv
+if CHECKER or ALLCHECKER:
     # under the diagonal corridor (through c, direction d): the checkerboard, black under the line
+    # (--allchecker: on both sides, with black bishops right above the line, where black pawns
+    # would push into it)
     d, c = (A, X) if A[0] and A[1] else (B, XB)
     for (x, y) in list(bg):
-        if y >= SEAM and y - c[1] < (x - c[0]) * d[1] * d[0]:
+        if y >= SEAM and (ALLCHECKER or y - c[1] < (x - c[0]) * d[1] * d[0]):
             bg[(x, y)] = 'p' if (x + y) % 2 == (c[0] + c[1] - 1) % 2 else 'P'
+        if ALLCHECKER and y - c[1] == (x - c[0]) * d[1] * d[0] + 1:
+            bg[(x, y)] = 'b'
 bg[(0, N - 1) if CHECKER else (N - 1, N - 1)] = 'K'   # (in White's wall)
+if ALLCHECKER:
+    bg[(N - 1, N - 1)] = bg[(0, N - 1)]
+    bg[(0, N - 1)] = 'K'   # the top row is checkerboard too (White's king: top left)
 bg[(0, 0)] = 'k'
 for s in line:
     bg[s] = '.'
@@ -104,6 +112,11 @@ x0, x1 = max(1, min(xs) - M), min(N - 2, max(xs) + M)
 y0, y1 = (max(2 if SEAMED else SEAM + 1, min(ys) - M), min(N - 3, max(ys) + M)) if HOSTILE else \
     (max(2, min(ys) - M), min(SEAM - 2, max(ys) + M))
 free = [(x, y) for x in range(x0, x1 + 1) for y in range(y0, y1 + 1) if (x, y) not in line]
+if '--showbg' in sys.argv:
+    # the fixed background, with the free window marked '?'
+    for y in range(N - 1, -1, -1):
+        print(''.join('?' if (x, y) in free else bg[(x, y)] for x in range(N)))
+    sys.exit()
 Gd = Gadget(N, bg, free)
 S = Gd.solver
 region = [(x, y) for x in range(N) for y in range(N)]
