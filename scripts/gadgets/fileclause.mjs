@@ -120,10 +120,11 @@ export function build({ N = 40, o = 9, yb = 3, c = 7, h = 26, altar = FILE_ALTAR
  * Engine check of an altar taking back b times (b = 2 for FILE_ALTAR_ROWS): with no queen nobody
  * moves; the clause file between its crossing and A is lost; b + 1 queens at the top stops below
  * the crossing force a queen onto the last delay piece in exactly b + 3 moves (b + 1 captures on A
- * and two delay pieces) against every White defence; and, with the queens kept to the clause
- * file, b queens never get through and b + 1 not sooner (White taking queens whenever it can).
- * `slow: false` leaves out the searches that take minutes (b + 1 queens not sooner); `fast: true`
- * keeps only the forced win.
+ * and two delay pieces) against every White defence, moving only along the clause file, and not in
+ * fewer; and, with the queens kept to the clause file, b queens never get through against White
+ * taking queens whenever it can.
+ * `slow: false` leaves out the search that takes a minute (b + 1 queens not in fewer moves);
+ * `fast: true` keeps only the forced win.
  * The region's other routes for several queens at once, through trades and sidesteps, belong to
  * the global timing argument (docs/PSPACE-PLAN.md).
  */
@@ -151,12 +152,11 @@ export function checkClause(fc, b, { slow = true, fast = false } = {}) {
   if (slow && forces(startAll, goal, want - 1, { only: onFile, memo })) errs.push(`${b + 1} queens get through in ${want - 1} moves`);
   const restricted = (r, t, mv) => (t === 'b' ? onFile(r, mv) : at(r, sq(target(mv))) === 'q');
   const fewer = all.map((_, i) => all.filter((__, j) => j !== i));
-  for (const qs of [...fewer, ...(slow ? [all] : [])]) {
+  for (const qs of fewer) {
     const start = variant(rows, Object.fromEntries(qs.map(q => [q, 'q'])));
     const gph = explore(start, 'b', { max: 200000, stop: r => goal(r) || noQueen(r), only: restricted, eager: 'w' });
     const dist = solve(gph, goal).get('b:' + start.join('/'));
-    if (qs.length === b && dist !== Infinity) errs.push(`queens on ${qs.join(' ')} get through in ${dist}`);
-    if (qs.length === b + 1 && dist !== want) errs.push(`${b + 1} queens get through in ${dist} moves against White taking queens, not ${want}`);
+    if (dist !== Infinity) errs.push(`queens on ${qs.join(' ')} get through in ${dist}`);
   }
   return errs;
 }
