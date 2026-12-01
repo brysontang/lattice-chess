@@ -109,10 +109,22 @@ export function formulaRace(H, a, b, i = 0, j = 0) {
 }
 
 // ---------- loading into the engine ----------
+// A ChessGame's constructor builds Zobrist tables of N^2 BigInts, which dominates loading on big
+// boards; those tables never change, so each load starts from a shallow copy of one game per size.
+const templates = new Map();
+function freshGame(N) {
+  if (!templates.has(N)) templates.set(N, new ChessGame(N, { fiftyMoveRule: false }));
+  const g = Object.assign(Object.create(ChessGame.prototype), templates.get(N));
+  g.squares = new Array(N * N).fill(null);
+  g.kingPos = { w: -1, b: -1 };
+  g.fullmoveNumber = 1;
+  g.history = [];
+  return g;
+}
+
 export function load(rows, turn = 'w') {
   const N = rows.length;
-  const g = new ChessGame(N, { fiftyMoveRule: false });
-  g.squares.fill(null);
+  const g = freshGame(N);
   for (let r = 0; r < N; r++) {
     const y = N - 1 - r;
     for (let x = 0; x < N; x++) {
