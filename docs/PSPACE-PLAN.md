@@ -312,6 +312,8 @@ The gadgets were found in separate patches of wall, and nothing guaranteed they 
 
 z3 finds no patch there either (`grid_patch.py ... none`, three squares around the point where the diagonal leaves). A separate file between the checkerboard and the solid wall does not help, since the chain's first square right of the file is beside the file, where only pawns fit. So a clause diagonal has to end inside the checkerboard's geometry: either its altar is built there (`altar.py --checker`), or the queens turn up a file at an island, since files leave the checkerboard freely.
 
+That suggests swapping the roles of files and diagonals in the crossing region: literal channels on the diagonals, clause channels on the files. The region does not care which is which, and an island lets a queen turn either way. The controllers' literal channels already leave up diagonals (`CONTROLLER_GLOBAL_ROWS`), and each clause's file would run straight up out of the region into solid White's wall, to its altar. An altar on a file could then do without rooks. The pawns beside a file each attack the file square diagonally above them, so one of them can be the altar's single recapture, if the square on the other side is left empty. The piece on the altar square would be a knight, which sees no square of the file.
+
 Still open:
 - joining the corridor to the crossing region's clause diagonals, where queens wait at their islands rather than at stops by the altar (see above);
 - trees of altars, where one altar's exit crosses the next altar's corridor at an island of two diagonals, and several clauses' exits on one coup-de-grace channel. Two diagonals of the same colour cannot cross through, so the altars must be staggered so that no exit crosses another clause's corridor;

@@ -24,7 +24,8 @@ Requirements (the intended line; altar.mjs re-checks the whole fight by solving 
   moves off the corridor lose it;
 - --final: once the queen has passed, White has no move.
 
-Options: --checker puts the pawn checkerboard below the incoming diagonal, as in the crossing
+Options: --pawnbat (with --in 0,1): the queens come up a file that ends at A, and the pawns beside
+the file just below A take back; --checker puts the pawn checkerboard below the incoming diagonal, as in the crossing
 region (a clause diagonal cannot leave it, see the plan); --delaypieces lets z3 choose the delay pieces among white pawns, bishops and rooks (by
 default pawns); --dgap g leaves the exit's first g squares lost, before the delay line;
 --robust k asks for k white attackers on every square where a queen is lost (a queen
@@ -68,7 +69,15 @@ N = int(opt('--size', '15'))
 SEAM = 2                      # White's wall from row 2 up, Black's king boxed below
 A = tuple(vec(opt('--at', '7,7')))
 PIECE = 'R' if 0 in BAT_DIR else 'B'
-assert BAT_DIR not in (OUT, (-IN[0], -IN[1])) and OUT != (-IN[0], -IN[1])
+PAWNBAT = '--pawnbat' in sys.argv
+if PAWNBAT:
+    # --pawnbat (with --in 0,1): the queens come up a file that ends at A, and the battery is the
+    # pawns beside the file just below A, which attack A diagonally (b = 1 or 2)
+    assert IN == (0, 1)
+    PIECE = 'P'
+else:
+    assert BAT_DIR not in (OUT, (-IN[0], -IN[1]))
+assert OUT != (-IN[0], -IN[1])
 
 
 def ray(d, n=N):
@@ -81,7 +90,7 @@ def ray(d, n=N):
     return out
 
 
-BAT = ray(BAT_DIR, NB)
+BAT = [(A[0] + 1, A[1] - 1), (A[0] - 1, A[1] - 1)][:NB] if PAWNBAT else ray(BAT_DIR, NB)
 DG = int(opt('--dgap', '0'))      # lost squares of the exit before the delay line starts
 GAP = ray(OUT)[:DG]
 DEL = ray(OUT)[DG:DG + ND]
