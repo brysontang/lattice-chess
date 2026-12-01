@@ -80,7 +80,7 @@ Options 2 and 3 together need crossings of two walks, one of which may already h
 
 1. **The choice chain** (phase 1). One tile, a White choice and a Black choice joined by forced moves, that repeats: at every step exactly the intended moves are legal. Prove it in Lean for any number of tiles. *Status: forced walks exist (king and pawn), but a fully forced design stops short (see "Where the fully forced design stops"). In the second design, a full controller with both clocks is found and engine-checked, with relaxations; its channels are not yet isolated from the released queen (see "The chooser, second design"). Guarded segments, the building blocks for a larger controller, are built and engine-checked (see "Guarded segments").*
 2. **Freezing and release** of the literal queens.
-3. **Crossings and altars**, each proved at every size (the padding theorem carries them to every board). *Status: islands and through-crossings found and engine-checked, with one forced step across that timing makes harmless (see "Crossings"); the global layout is open.*
+3. **Crossings and altars**, each proved at every size (the padding theorem carries them to every board). *Status: crossings done as a whole region (`buildGrid`): every crossing a through-crossing, islands as one local patch, all engine-checked, including the timing at each crossing. The concessions are one forced step across beside each through-crossing (a move late) and one answerable square where a seam meets a file (a queen for a pawn). See "Crossings". Altars are not started.*
 4. **Phase 2**: Black mates first if and only if some clause is false.
 5. **Assembly**: for every QBF, White wins the constructed position if and only if the QBF is true; then the fifty-move padding of step 4.
 
