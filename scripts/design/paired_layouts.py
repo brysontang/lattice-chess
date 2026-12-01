@@ -18,7 +18,8 @@ neither clock square (the enemy queen stands there later), nor, if white, a blac
 
 With `--lids pawn` (paired_controller.py's option) the lids are black pawns: they need no
 further black pieces, but they attack (-1,0) and (3,0), where C and E cannot stand, and a lid
-that has pushed into p0a must go no further, so (0,-1) holds a piece.
+that has pushed into p0a must go no further, so (0,-1) holds a piece. That pawn attacks (-1,-1)
+and (1,-1). No white piece can attack the square the lid has left, so no Q may see it from home.
 
     python3 scripts/design/paired_layouts.py [--box k] [--lids pawn]
 """
@@ -38,9 +39,10 @@ CLUSTER = {(0, 1), (2, 1), (1, 2), (1, 0)}
 OCC = {P0A, S_, P0B} | CLUSTER | {(-1, 0), (-1, 2), (3, 0), (3, 2)}
 BLACK_ATTACKS = {(0, -1), (2, -1)}
 if LIDS == 'pawn':
-    # once a lid has pushed into p0a it must go no further, so (0,-1) holds a piece
+    # once a lid has pushed into p0a it must go no further, so (0,-1) holds a piece, and it
+    # attacks (-1,-1) and (1,-1)
     OCC = {P0A, S_, P0B} | CLUSTER | {(0, -1), (2, -1)}
-    BLACK_ATTACKS = {(0, -1), (2, -1), (-1, 0), (3, 0)}
+    BLACK_ATTACKS = {(0, -1), (2, -1), (-1, 0), (3, 0), (-1, -1), (1, -1), (3, -1)}
 
 
 def line(a, b):
@@ -136,7 +138,9 @@ def layouts():
                        or any(sees(hh, p) for hh in (h, hb) for p in (P0A, P0B))
                        or sees(cb, E) or sees(hb, E)
                        # Qa on an exit must not see Ca once Ca stands on E, nor the other C
-                       or any(sees(e, E) or sees(e, cb) for e in (ETA, EFA)))
+                       or any(sees(e, E) or sees(e, cb) for e in (ETA, EFA))
+                       # a lid that has pushed leaves a square no white piece can attack
+                       or (LIDS == 'pawn' and any(sees(hh, l) for hh in (h, hb) for l in ((0, 1), (2, 1)))))
                 if not bad:
                     yield h, c, E
 
