@@ -12,7 +12,7 @@ import { check as checkSwitch } from '../scripts/gadgets/switch.mjs';
 import { checkSize as checkSnakeSize, checkSearch as checkSnakeSearch, startRows as snakeStartRows }
   from '../scripts/gadgets/snake.mjs';
 import { check as checkWalk } from '../scripts/gadgets/walk.mjs';
-import { check as checkController, checkController as checkMergedController, CONTROLLER_ROWS, mirror, legal }
+import { check as checkController, checkController as checkMergedController, checkControllerGlobal, CONTROLLER_ROWS, mirror, legal }
   from '../scripts/gadgets/controller.mjs';
 import { check as checkSegments } from '../scripts/gadgets/segment.mjs';
 import { check as checkCrossings, checkCrossing, buildBoundary, switchDistances, CROSSINGS, buildGrid, checkGrid } from '../scripts/gadgets/crossing.mjs';
@@ -342,6 +342,18 @@ test('PSPACE plan: channel crossings (islands and through-crossings) behave exac
   // timing: changing corridors takes 2 queen moves at an island, 3 at the through-crossing
   assert.deepEqual(switchDistances({ ...c, kind: 'through' }), [3, 3, 3, 3]);
   for (const i of CROSSINGS) assert.deepEqual(switchDistances(i), [2, 2, 2, 2], i.name);
+});
+
+test('PSPACE plan: the controller in the global layout, with every channel isolated', () => {
+  // the merged controller's scenarios (answerable captures allowed), and for every channel and
+  // clock a first stop safe also from the queen released onto the clock square, in the layout's
+  // directions (controller.mjs, CONTROLLER_GLOBAL_ROWS)
+  const r = checkControllerGlobal({ quiet: true });
+  assert.deepEqual([...r], []);
+  assert.deepEqual(r.stops.C, ['5,5']);
+  assert.deepEqual(r.stops.notV, ['9,10', '10,11', '11,12']);
+  assert.deepEqual(r.stops.v, ['11,11', '12,12']);
+  assert.ok(r.stops.detour.length > 0);
 });
 
 test('PSPACE plan: a crossing region of files and diagonals, with islands as local patches', () => {

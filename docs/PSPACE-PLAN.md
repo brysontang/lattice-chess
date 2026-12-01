@@ -78,7 +78,7 @@ Options 2 and 3 together need crossings of two walks, one of which may already h
 
 ## Milestones
 
-1. **The choice chain** (phase 1). One tile, a White choice and a Black choice joined by forced moves, that repeats: at every step exactly the intended moves are legal. Prove it in Lean for any number of tiles. *Status: forced walks exist (king and pawn), but a fully forced design stops short (see "Where the fully forced design stops"). In the second design, a full controller with both clocks is found and engine-checked, with relaxations; its channels are not yet isolated from the released queen (see "The chooser, second design"). Guarded segments, the building blocks for a larger controller, are built and engine-checked (see "Guarded segments").*
+1. **The choice chain** (phase 1). One tile, a White choice and a Black choice joined by forced moves, that repeats: at every step exactly the intended moves are legal. Prove it in Lean for any number of tiles. *Status: forced walks exist (king and pawn), but a fully forced design stops short (see "Where the fully forced design stops"). In the second design, a full controller with both clocks is found and engine-checked, with relaxations (see "The chooser, second design"). With channels as straight runs to a first stop, its channels are isolated from the released queen and point in the directions of the global layout (`CONTROLLER_GLOBAL_ROWS`, see "Next steps").*
 2. **Freezing and release** of the literal queens.
 3. **Crossings and altars**, each proved at every size (the padding theorem carries them to every board). *Status: crossings done as a whole region (`buildGrid`): every crossing a through-crossing, islands as one local patch, all engine-checked, including the timing at each crossing. The concessions are one forced step across beside each through-crossing (a move late) and one answerable square where a seam meets a file (a queen for a pawn). See "Crossings". Altars are not started.*
 4. **Phase 2**: Black mates first if and only if some clause is false.
@@ -278,7 +278,15 @@ The engine checks whole grids (`checkGrid`): with the corridors empty nobody mov
 
    So C comes up the file onto p0, as in `CONTROLLER_ROWS`, and turns there. That still fits the global layout: from p0, C can leave down a diagonal. What remains is the old problem, channel isolation. `merged_controller.py --runs K` now checks channels the new way: each leaves its exit in a straight run, and only its first stop must be safe, also from the queen released onto the clock square.
 
-   With runs, isolation is solved for the original layout (`1,-3 0,-1 2,-3 --relaxed --captures --runs 4`): z3 finds walls in which every channel and both clocks have a first stop that is safe from the released queen, and the engine confirms it. But z3 chose directions that do not fit the global layout: C also leaves upward, along Q's v channel. `--global` asks for the layout's directions (Q's channels and Black's clock up, C's channel and White's clock down); that search is running.
+   With runs, isolation is solved for the original layout. `--global` asks for the directions of the global layout: Q's channels and Black's clock go up, C's channel and White's clock go down. With `1,-3 0,-1 2,-3 --relaxed --captures --runs 5 --global`, z3 finds a 15 × 15 controller, `CONTROLLER_GLOBAL_ROWS` in [`controller.mjs`](../scripts/gadgets/controller.mjs). The engine (`checkControllerGlobal`, in `npm test`) confirms every scenario of the merged controller, and finds a first stop for each channel:
+   - Q's not-v channel leaves eF up a diagonal, and its v channel leaves eT up the next diagonal;
+   - C leaves p0 down a diagonal;
+   - White's clock leaves E downward, Black's upward;
+   - the detour: from a v stop, one move more reaches a not-v stop.
+
+   Every stop is safe also from the queen released onto the clock square. Two things remain:
+   - the stray squares where a capture can be answered (now six per state). The race argument under "Crossings" covers them: a stray queen has left home, so it is inside a race;
+   - the channels' later course: each first stop must lead on, through guarded segments, to its crossing region, its altar or the enemy king.
 
    Another way to open C's exit would be to let the push shield it instead of uncovering it. A black piece's line through p1 guards C's exit while the pawn stands on p0; once the pawn stands on p1, the exit is safe.
 2. ~~Prove the lemma that `encode`'s games keep their value when variables can only be set.~~ Done: `encodeS_correct` in `G3.lean`.

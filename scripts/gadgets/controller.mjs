@@ -295,8 +295,90 @@ export function checkController({ quiet = false } = {}) {
   return r;
 }
 
+/**
+ * The same layout with its channels isolated (docs/PSPACE-PLAN.md, "Next steps", 1): found by
+ * scripts/design/merged_controller.py 1,-3 0,-1 2,-3 --relaxed --captures --runs 5 --global.
+ * Each channel leaves its exit in a straight run, through squares where a queen would be lost, to a
+ * first stop that is safe also from the queen released onto the clock square, in the directions of
+ * the plan's global layout: Q's two channels and Black's clock go up, C's channel and White's clock
+ * go down.
+ */
+export const CONTROLLER_GLOBAL_ROWS = [
+  'PPPPPPPPPPPPPPK',
+  'PPPPPPPPPPPPPPP',
+  'P.BRNRRBRP...PP',
+  'PNNRNRPPPP....P',
+  'PPPBRPPPP..p..P',
+  'PPNRBPPP..pPp.P',
+  'PRPRBPP...p.P.P',
+  'pPRPPPPP.pPpP.p',
+  'p.PPPP.Q.PpPp.p',
+  'ppPp..p...P.P.p',
+  'ppbPpprpq.Pp.pp',
+  'pbrbrbrb.p.Pppp',
+  'p.brbrb.bPpppbp',
+  'ppppppppppppppp',
+  'kpppppppppppppp',
+];
+
+/**
+ * First stops of the channels and clocks as straight runs of at most K squares (see above): for each
+ * channel, the squares where its queen can stop first. Q's not-v channel leaves eF and its v channel
+ * eT (upward); C's leaves p0 (downward); the clocks leave E, White's downward and Black's upward.
+ * A stop must be empty, safe for its queen also once the other queen is on E, and out of reach of
+ * the queen's home (and of the other exit) in one move.
+ */
+export function runStops(rows, L, K = 5) {
+  const N = rows.length;
+  const parseM = (m) => { const mm = m.match(/^([A-Z])(\d+,\d+)([-x])(\d+,\d+)$/); return { from: mm[2], cap: mm[3] === 'x', to: mm[4] }; };
+  const moves = (over, turn) => legal(variant(rows, over), turn).map(parseM);
+  const U = {}, S = { [key(L.p0)]: '.', [key(L.p1)]: 'P' };
+  const withQ = (st, q) => ({ ...st, [key(L.h)]: '.', ...(q ? { [q]: 'q' } : {}) });
+  const withC = (st, cc) => ({ ...st, [key(L.c)]: '.', ...(cc ? { [cc]: 'Q' } : {}) });
+  const attacked = (over, by, sq) => moves(over, by).some(m => m.cap && m.to === sq);
+  const reach = (over, side, f, t) => moves(over, side).some(m => m.from === f && m.to === t && !m.cap);
+  const empty = (sq) => { const [x, y] = sqOf(sq); return rows[N - 1 - y][x] === '.'; };
+  const runs = (start, up) => {
+    const out = [];
+    for (const [dx, dy] of [[1, 1], [0, 1], [-1, 1], [1, -1], [0, -1], [-1, -1]]) {
+      if ((dy > 0) !== up) continue;
+      let [x, y] = sqOf(start);
+      for (let k = 1; k <= K; k++) { x += dx; y += dy; const t = `${x},${y}`; if (x < 0 || y < 0 || x >= N || y >= N || !empty(t)) break; out.push(t); }
+    }
+    return out;
+  };
+  const E = key(L.E), h = key(L.h), c = key(L.c), eT = key(L.eT), eF = key(L.eF), p0 = key(L.p0);
+  const safeQ = (st, t) => !attacked(withQ(st, t), 'w', t) && !attacked(withC(withQ(st, t), E), 'w', t);
+  const out = {
+    notV: runs(eF, true).filter(t => reach(withQ(U, eF), 'b', eF, t) && safeQ(U, t) && !reach(U, 'b', h, t) && !reach(S, 'b', h, t) && !reach(withQ(S, eT), 'b', eT, t)),
+    v: runs(eT, true).filter(t => reach(withQ(S, eT), 'b', eT, t) && safeQ(S, t) && !reach(U, 'b', h, t) && !reach(S, 'b', h, t) && !reach(withQ(U, eF), 'b', eF, t)),
+    C: runs(p0, false).filter(t => reach(withC(S, p0), 'w', p0, t) && !attacked(withC(S, t), 'b', t) && !attacked(withQ(withC(S, t), E), 'b', t) && !reach(U, 'w', c, t) && !reach(S, 'w', c, t)),
+  };
+  for (const [name, st, sf] of [['unset', U, eF], ['set', S, eT]]) {
+    out[`whiteClock ${name}`] = runs(E, false).filter(t => reach(withC(withQ(st, null), E), 'w', E, t) && !attacked(withC(withQ(st, null), t), 'b', t) && !attacked(withC(withQ(st, sf), t), 'b', t));
+    out[`blackClock ${name}`] = runs(E, true).filter(t => reach(withQ(withC(st, null), E), 'b', E, t) && !attacked(withQ(withC(st, null), t), 'w', t));
+  }
+  // the detour (set): from Q's v stops one more move to a not-v stop
+  out.detour = out.v.flatMap(x => out.notV.filter(t => reach(withQ(S, x), 'b', x, t)).map(t => [x, t]));
+  return out;
+}
+
+/** Engine check of CONTROLLER_GLOBAL_ROWS: the controller scenarios, and a first stop for every channel. */
+export function checkControllerGlobal({ quiet = false } = {}) {
+  const r = checkMerged(CONTROLLER_GLOBAL_ROWS, CONTROLLER_LAYOUT, { relaxed: true, captures: true, clean: false, channels: false });
+  const stops = runStops(CONTROLLER_GLOBAL_ROWS, CONTROLLER_LAYOUT);
+  for (const [k, v] of Object.entries(stops)) if (!v.length) r.push(`no first stop for ${k}`);
+  r.stops = stops;
+  if (!quiet) {
+    console.log(r.length ? r.join('\n') : 'controller (global layout): every scenario holds');
+    for (const [k, v] of Object.entries(stops)) console.log(`first stops ${k}: ${v.map(t => [].concat(t).join(' -> ')).join(', ')}`);
+  }
+  return r;
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const ok = check();
   const r = checkController();
-  if (!ok || r.length) process.exitCode = 1;
+  const g = checkControllerGlobal();
+  if (!ok || r.length || g.length) process.exitCode = 1;
 }
