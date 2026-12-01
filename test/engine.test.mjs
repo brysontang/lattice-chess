@@ -19,6 +19,7 @@ import { check as checkCrossings, checkCrossing, buildBoundary, switchDistances,
 import { ALTAR, checkAltar } from '../scripts/gadgets/altar.mjs';
 import { MATE, checkMate } from '../scripts/gadgets/mate.mjs';
 import { check as checkDelays, stretch, checkDelay, DELAY_DOWN } from '../scripts/gadgets/delay.mjs';
+import { compose as composeAttack, checkAttack } from '../scripts/gadgets/attack.mjs';
 import { readFileSync } from 'node:fs';
 import { FIGURES } from '../scripts/figures.mjs';
 
@@ -379,6 +380,10 @@ test('PSPACE plan: the coup de grace: a queen that reaches the junction of the l
 test('PSPACE plan: delay lines of every length, by repeating a period of walls, hold a queen back move by move', () => {
   assert.ok(checkDelays({ quiet: true, upTo: 7 }));
   assert.deepEqual(checkDelay(stretch(DELAY_DOWN, 12)), []);
+});
+
+test('PSPACE plan: a clause attack end to end: altar, delay line and coup de grace mate in exactly 8 moves with two queens, never with one', () => {
+  assert.deepEqual(checkAttack(composeAttack({ k: 3 }), 8), []);
 });
 
 test('PSPACE plan: mirror() gives the same position from the other side (Black\'s controllers)', () => {

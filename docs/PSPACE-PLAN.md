@@ -297,9 +297,16 @@ On a diagonal going up the pieces are pawns, as in their design. Going down, a p
 - every square of the channel and the exit but the junction is lost;
 - a queen at the junction is checkmate.
 
+**End to end.** The three gadgets fit together. [`attack.mjs`](../scripts/gadgets/attack.mjs) lays the corridors out on a plain wall and pastes onto it what each gadget changed in its own board (`compose`): the altar, a delay line of k pieces on the altar's exit, and the coup-de-grace channel crossing the exit further down. On the 52 × 52 board with k = 3, the engine (`checkAttack`, in `npm test`) confirms:
+- with no queen nobody moves;
+- two queens waiting below the altar mate in exactly 8 moves (two captures on A, two delay pieces of the altar and three of the line, and the slide to the junction), against every defence, and no sacrifice is faster;
+- one queen, at either stop, never mates.
+
+The gadgets were found in separate patches of wall, and nothing guaranteed they would still work side by side, so this check matters. It also fixes the timing of a clause: its queens' travel to the stops, plus 3 + d moves, where d counts the delay pieces (the altar's two and the line's k).
+
 Still open:
-- joining the corridor to the crossing region's clause diagonals, where queens wait at their islands rather than at stops by the altar;
-- trees of altars and the junctions between them, and several junctions on one channel;
+- joining the corridor to the crossing region's clause diagonals, where queens wait at their islands rather than at stops by the altar. The region is White's wall over the checkerboard, while these gadgets sit in solid White's wall; White's wall can sit on the checkerboard along a row without a seam, so the diagonals can leave the region upwards;
+- trees of altars, where one altar's exit crosses the next altar's corridor at an island of two diagonals, and several clauses' exits on one coup-de-grace channel. Two diagonals of the same colour cannot cross through, so the altars must be staggered so that no exit crosses another clause's corridor;
 - White's side: the mirror images, which `mirror` in `controller.mjs` gives.
 
 ## Next steps
