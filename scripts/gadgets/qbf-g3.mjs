@@ -33,7 +33,9 @@ export function encode(n, phi) {
       bLose.push(T([A(i + 1), true], [C(i), false], [D(i), false]), T([B(i + 1), true], [C(i), false], [D(i), false]));
     }
   }
-  wLose.push(T([Z, true], [C(n - 1), false], [D(n - 1), false]));
+  // White ended before choosing x_{n-1} (G3.lean's wFixed); Black's attack in chess carries
+  // literals of White's variables either way, but its own only positively
+  wLose.push(T([Z, true], [A(n - 1), false], [B(n - 1), false]));
   bLose.push(T([Z, true], [C(n - 1), false], [D(n - 1), false]));
   for (const clause of phi) wLose.push(T([Z, true], ...clause.map(falsifier)));
   const wVars = [], bVars = [];
