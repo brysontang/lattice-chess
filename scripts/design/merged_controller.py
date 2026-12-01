@@ -30,7 +30,7 @@ With --captures, a queen at home may also capture a wall piece, if the
 other side can then capture it at once (the stray queen is lost, as on any other square).
 
     python3 scripts/design/merged_controller.py h c E [--relaxed] [--captures] [--clean] [--channels]
-        [--runs K] [--ownline] [--size n] [--margin m] [--core]
+        [--runs K [--global]] [--ownline] [--size n] [--margin m] [--core]
     python3 scripts/design/merged_controller.py h c G H ...   (separate clock squares)
     e.g.  python3 scripts/design/merged_controller.py 1,-3 0,-1 2,-3 --channels --margin 3
 """
@@ -375,6 +375,10 @@ if '--runs' in sys.argv:
     from z3 import Bool
     K = int(sys.argv[sys.argv.index('--runs') + 1])
     DIRS8 = [(a, b) for a in (-1, 0, 1) for b in (-1, 0, 1) if (a, b) != (0, 0)]
+    # (--global) the directions of the global layout in the plan: Black's crossing region and the
+    # white king lie above, White's region and the black king below
+    UP = [d for d in DIRS8 if d[1] > 0] if '--global' in sys.argv else DIRS8
+    DOWN = [d for d in DIRS8 if d[1] < 0] if '--global' in sys.argv else DIRS8
     core_sqs = {p0, p1, eT, eF, h, c, G, H}
 
     def reach(over, side, f, t):
@@ -403,25 +407,25 @@ if '--runs' in sys.argv:
 
     oU, oS = with_(UNSET, q=eF), with_(SET, q=eT)
     GROUP[0] = 'runs: not-v leaves eF'
-    pick('n', runs(eF, DIRS8), lambda t: And(
+    pick('n', runs(eF, UP), lambda t: And(
         Not(can_capture(with_(UNSET, q=t), 'w', t)), Not(can_capture(with_(UNSET, q=t, c=G), 'w', t)),
         Not(reach(UNSET, 'b', h, t)), Not(reach(SET, 'b', h, t)), Not(reach(oS, 'b', eT, t))))
     GROUP[0] = 'runs: v leaves eT'
-    pick('v', runs(eT, DIRS8), lambda t: And(
+    pick('v', runs(eT, UP), lambda t: And(
         Not(can_capture(with_(SET, q=t), 'w', t)), Not(can_capture(with_(SET, q=t, c=G), 'w', t)),
         Not(reach(UNSET, 'b', h, t)), Not(reach(SET, 'b', h, t)), Not(reach(oU, 'b', eF, t))))
     GROUP[0] = "runs: C's channel leaves p0"
     # C stops on p0 (its exit) and leaves it in any direction; the stop cannot be reached from home
     # (in the line from c through p0 it would only bypass p0 once the pawn has pushed)
-    pick('C', runs(p0, DIRS8), lambda t: And(
+    pick('C', runs(p0, DOWN), lambda t: And(
         Not(can_capture(with_(SET, c=t), 'b', t)), Not(can_capture(with_(SET, c=t, q=H), 'b', t)),
         Not(reach(UNSET, 'w', c, t)), Not(reach(SET, 'w', c, t))))
     GROUP[0] = 'runs: the clocks leave E'
     for st in (UNSET, SET):
         sf = eF if st is UNSET else eT
-        pick('W' + ('u' if st is UNSET else 's'), runs(G, DIRS8), lambda t, st=st, sf=sf: And(
+        pick('W' + ('u' if st is UNSET else 's'), runs(G, DOWN), lambda t, st=st, sf=sf: And(
             Not(can_capture(with_(st, q=None, c=t), 'b', t)), Not(can_capture(with_(st, q=sf, c=t), 'b', t))))
-        pick('B' + ('u' if st is UNSET else 's'), runs(H, DIRS8), lambda t, st=st: And(
+        pick('B' + ('u' if st is UNSET else 's'), runs(H, UP), lambda t, st=st: And(
             Not(can_capture(with_(st, c=None, q=t), 'w', t))))
 
 from z3 import Bool as _Bool

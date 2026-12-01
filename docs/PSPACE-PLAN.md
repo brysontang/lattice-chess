@@ -278,6 +278,8 @@ The engine checks whole grids (`checkGrid`): with the corridors empty nobody mov
 
    So C comes up the file onto p0, as in `CONTROLLER_ROWS`, and turns there. That still fits the global layout: from p0, C can leave down a diagonal. What remains is the old problem, channel isolation. `merged_controller.py --runs K` now checks channels the new way: each leaves its exit in a straight run, and only its first stop must be safe, also from the queen released onto the clock square.
 
+   With runs, isolation is solved for the original layout (`1,-3 0,-1 2,-3 --relaxed --captures --runs 4`): z3 finds walls in which every channel and both clocks have a first stop that is safe from the released queen, and the engine confirms it. But z3 chose directions that do not fit the global layout: C also leaves upward, along Q's v channel. `--global` asks for the layout's directions (Q's channels and Black's clock up, C's channel and White's clock down); that search is running.
+
    Another way to open C's exit would be to let the push shield it instead of uncovering it. A black piece's line through p1 guards C's exit while the pawn stands on p0; once the pawn stands on p1, the exit is safe.
 2. ~~Prove the lemma that `encode`'s games keep their value when variables can only be set.~~ Done: `encodeS_correct` in `G3.lean`.
 3. Build the rest of the machine gadget by gadget with the z3 tool, checking each with the engine:
