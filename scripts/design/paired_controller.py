@@ -232,7 +232,7 @@ for name, st, setv, pushes in STATES:
     for e_ in sorted(safe):
         GROUP[0] = f'{name}: Qa on its safe exit, White to move'
         o = with_(st, qa=e_)
-        quiet_only(o, 'w', {ca, cb, pa, pb}, {ha}, lose_ok={ca: 'Q'}, extra=flips)
+        quiet_only(o, 'w', {ca, cb, pa, pb}, {ha}, lose_ok={ca: 'Q', cb: 'Q'}, extra=flips)
         can(o, 'w', ca, Ea)
         GROUP[0] = f'{name}: Qa out, Ca on E, Black to move'
         o2 = with_(st, qa=e_, ca_=Ea)
@@ -252,7 +252,7 @@ for name, st, gone in [('a set', A, A)] + ([('a set, lid in', A2, {**A2, p0a: '.
     GROUP[0] = f'{name}: Ca gone, Qa on E, White to move'
     o2 = with_(gone, ca_=None, qa=Ea)
     add(Not(Gd.attacks(o2, 'w', Ea)))
-    quiet_only(o2, 'w', {cb, p0b}, {ha, ca})
+    quiet_only(o2, 'w', {cb, p0b}, {ha, ca}, lose_ok={cb: 'Q'})
 
 CORE = '--core' in sys.argv or FINE
 for nm, cs in GROUPS.items():

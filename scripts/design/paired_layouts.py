@@ -12,9 +12,13 @@ have to stay empty:
 - a queen of the other pair's side sees E (it would take the queen that stands there);
 - Qa on one of its exits sees E (where Ca stands once Qa has left) or Cb's home.
 Also, every move it needs must be a straight line that does not cross an occupied core square.
+Where only one square of such a line may hold a piece, some piece must fit there: one that has no
+move into a square that has to stay empty, captures no core piece of the other colour, and attacks
+neither clock square (the enemy queen stands there later), nor, if white, a black queen's exit.
 
 With `--lids pawn` (paired_controller.py's option) the lids are black pawns: they need no
-further black pieces, but they attack (-1,0) and (3,0), where C and E cannot stand.
+further black pieces, but they attack (-1,0) and (3,0), where C and E cannot stand, and a lid
+that has pushed into p0a must go no further, so (0,-1) holds a piece.
 
     python3 scripts/design/paired_layouts.py [--box k] [--lids pawn]
 """
@@ -34,7 +38,8 @@ CLUSTER = {(0, 1), (2, 1), (1, 2), (1, 0)}
 OCC = {P0A, S_, P0B} | CLUSTER | {(-1, 0), (-1, 2), (3, 0), (3, 2)}
 BLACK_ATTACKS = {(0, -1), (2, -1)}
 if LIDS == 'pawn':
-    OCC = {P0A, S_, P0B} | CLUSTER
+    # once a lid has pushed into p0a it must go no further, so (0,-1) holds a piece
+    OCC = {P0A, S_, P0B} | CLUSTER | {(0, -1), (2, -1)}
     BLACK_ATTACKS = {(0, -1), (2, -1), (-1, 0), (3, 0)}
 
 
@@ -46,6 +51,44 @@ def line(a, b):
     n = max(abs(dx), abs(dy))
     sx, sy = (dx > 0) - (dx < 0), (dy > 0) - (dy < 0)
     return [(a[0] + i * sx, a[1] + i * sy) for i in range(1, n)]
+
+
+KNIGHT = [(1, 2), (2, 1), (-1, 2), (-2, 1), (1, -2), (2, -1), (-1, -2), (-2, -1)]
+DIAG = [(1, 1), (1, -1), (-1, 1), (-1, -1)]
+ORTH = [(1, 0), (-1, 0), (0, 1), (0, -1)]
+
+
+def fits(q, empty, core, clocks, exits):
+    """Some wall piece can stand on q: no move into a square that has to stay empty, no capture
+    of a core piece of the other colour, no attack on a clock square, and if white, none on an
+    exit of a black queen."""
+    add = lambda a, d: (a[0] + d[0], a[1] + d[1])
+    for pc in 'PpNnBbRr':
+        white = pc.isupper()
+        enemy = lambda t: t in core and core[t].isupper() != white
+        if pc in 'Pp':
+            fwd = 1 if white else -1
+            att = [add(q, (dx, fwd)) for dx in (-1, 1)]
+            if add(q, (0, fwd)) in empty:
+                continue
+        elif pc in 'Nn':
+            att = [add(q, d) for d in KNIGHT]
+            if any(t in empty for t in att):
+                continue
+        else:
+            att = []
+            for d in (DIAG if pc in 'Bb' else ORTH):
+                t = add(q, d)
+                while t in empty:
+                    att.append(t)
+                    t = add(t, d)
+                att.append(t)
+            if any(t in empty for t in att):
+                continue
+        if any(enemy(t) or t in clocks or (white and t in exits) for t in att):
+            continue
+        return True
+    return False
 
 
 def layouts():
@@ -73,10 +116,21 @@ def layouts():
                     continue
                 empty = set(need) | {mir(q) for q in need} | {ETA, EFA, E, mir(ETA), mir(EFA), mir(E)}
                 hb, cb, Eb = mir(h), mir(c), mir(E)
+                exits = (ETA, EFA, mir(ETA), mir(EFA))
+
+                core = {P0A: 'P', P0B: 'P', S_: 'r', h: 'q', hb: 'q', c: 'Q', cb: 'Q'}
+                if LIDS == 'pawn':
+                    core.update({(0, 1): 'p', (2, 1): 'p'})
+                else:
+                    core.update({(0, 1): 'b', (2, 1): 'b'})
 
                 def sees(a, b):
                     ln = line(a, b)
-                    return ln is not None and all(q in empty for q in ln)
+                    if ln is None or any(q in OCC or q in core for q in ln):
+                        return False
+                    open_ = [q for q in ln if q not in empty]
+                    # one square left to block the line: some piece must fit there
+                    return not open_ or (len(open_) == 1 and not fits(open_[0], empty, core, (E, Eb), exits))
                 bad = (sees(h, c) or sees(h, cb) or sees(hb, c)
                        or any(sees(cc, e) for cc in (c, cb) for e in (ETA, EFA, mir(ETA), mir(EFA)))
                        or any(sees(hh, p) for hh in (h, hb) for p in (P0A, P0B))
