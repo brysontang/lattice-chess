@@ -15,7 +15,8 @@ Requirements:
 - the channel below J and the exit corridor are lost everywhere but at the junction: White takes
   a queen there at once, and Black cannot take back;
 - --junction t: the junction lies t squares below J; a queen there is safe and White has no move
-  (in the model, which has no checks: with the king, that is mate);
+  (in the model, which has no checks: with the king, that is mate). Several distances, comma
+  separated, give several junctions on the one channel, one per clause's exit, all parallel;
 - a queen on J is mate too: nothing takes it (the king would step into the guard's attack),
   nothing comes between, and the king has nowhere to go.
 
@@ -23,7 +24,7 @@ The model (gadget_sat.py) has no king moves, so they are written out here: the k
 a neighbouring square that is empty or holds a black piece and that Black does not attack once
 the king has left K.
 
-    python3 scripts/design/mate.py [--cdg 1,1] [--exit 1,-1] [--junction 3] [--size 19]
+    python3 scripts/design/mate.py [--cdg 1,1] [--exit 1,-1] [--junction 3[,9,...]] [--size 19]
         [--margin 2] [--core | --finecore]
 """
 import os
@@ -43,14 +44,15 @@ def vec(v):
 
 CDG = vec(opt('--cdg', '1,1'))
 EXIT = vec(opt('--exit', '1,-1'))
-JT = int(opt('--junction', '3'))   # the junction lies this many squares below J
+JTS = [int(t) for t in opt('--junction', '3').split(',')]   # each junction lies this many squares below J
+JT = max(JTS)
 N = int(opt('--size', '19'))
 M = int(opt('--margin', '2'))
 SEAM = 2
 FINE = '--finecore' in sys.argv
 K = (N - 4, N - 4)
 J = (K[0] - CDG[0], K[1] - CDG[1])
-X = (J[0] - JT * CDG[0], J[1] - JT * CDG[1])
+XS = [(J[0] - t * CDG[0], J[1] - t * CDG[1]) for t in JTS]
 ok = lambda s: 1 <= s[0] <= N - 2 and SEAM + 2 <= s[1] <= N - 3
 
 
@@ -63,10 +65,10 @@ def ray(c, d):
     return out
 
 
-channel = ray(J, (-CDG[0], -CDG[1]))        # below J, through the junction X
-exit_in = ray(X, (-EXIT[0], -EXIT[1]))      # where the queen comes from
-exit_on = ray(X, EXIT)                      # the exit corridor goes on past X
-corr = set(channel) | {J} | set(exit_in) | set(exit_on)
+channel = ray(J, (-CDG[0], -CDG[1]))        # below J, through the junctions
+exit_in = {X: ray(X, (-EXIT[0], -EXIT[1])) for X in XS}   # where the queen comes from
+exit_on = {X: ray(X, EXIT) for X in XS}                   # the exit corridor goes on past X
+corr = set(channel) | {J} | {s for X in XS for s in exit_in[X] + exit_on[X]}
 bg = {(x, y): ('P' if y >= SEAM else 'p') for y in range(N) for x in range(N)}
 bg[(0, 0)] = 'k'
 bg[K] = 'K'
@@ -76,7 +78,7 @@ for s in corr:
     u = (s[0], s[1] - 1)
     if u not in corr and bg.get(u) == 'P':
         bg[u] = 'B'
-core = [K, J, X] + channel[:JT + 2] + exit_in[:2] + exit_on[:2]
+core = [K, J] + XS + channel[:JT + 2] + [s for X in XS for s in exit_in[X][:2] + exit_on[X][:2]]
 free = sorted({(x, y) for (cx, cy) in core for x in range(cx - M, cx + M + 1) for y in range(cy - M, cy + M + 1)
                if 1 <= x <= N - 2 and SEAM + 1 <= y <= N - 2 and (x, y) not in corr and (x, y) != K})
 Gd = Gadget(N, bg, free, alpha='.PpBbRr')
@@ -130,18 +132,19 @@ frozen('empty: White frozen', {}, 'w')
 frozen('empty: Black frozen', {}, 'b')
 king_stuck('empty: king stuck', {})
 add('empty: no check', Not(Gd.attacks({}, 'b', K)))
-# lost everywhere but at the junction and J
-for s in channel[:JT + M + 2] + exit_in[:M + 2] + exit_on[:M + 2]:
-    if s != X:
+# lost everywhere but at the junctions and J
+for s in channel[:JT + M + 2] + [s for X in XS for s in exit_in[X][:M + 2] + exit_on[X][:M + 2]]:
+    if s not in XS:
         add(f'{s} lost', Gd.clean_capture({s: 'q'}, 'w', s))
-# the junction: a stop
-add('junction: safe', Not(Gd.attacks({X: 'q'}, 'w', X)))
-frozen('junction: White frozen', {X: 'q'}, 'w')
-for (f, t), e in groups({X: 'q'}, 'b').items():
-    if f == X and (f, t) not in along(X):
-        add('junction: strays lost' + f' [{t}]' * FINE, Implies(e, Gd.clean_capture({t: 'q'}, 'w', t)))
-    elif f != X:
-        add('junction: Black frozen', Not(e))
+# each junction: a stop
+for X in XS:
+    add(f'junction {X}: safe', Not(Gd.attacks({X: 'q'}, 'w', X)))
+    frozen(f'junction {X}: White frozen', {X: 'q'}, 'w')
+    for (f, t), e in groups({X: 'q'}, 'b').items():
+        if f == X and (f, t) not in along(X):
+            add(f'junction {X}: strays lost' + f' [{t}]' * FINE, Implies(e, Gd.clean_capture({t: 'q'}, 'w', t)))
+        elif f != X:
+            add(f'junction {X}: Black frozen', Not(e))
 # a queen on J: check, and mate
 mate = {J: 'q'}
 add('J: no white piece takes it', Not(Gd.attacks(mate, 'w', J)))
@@ -163,4 +166,4 @@ if sol is None:
             print('  ' + x)
 else:
     print('\n'.join(Gd.show(sol)))
-    print(f'K {K[0]},{K[1]}  J {J[0]},{J[1]}  junction {X[0]},{X[1]}')
+    print(f'K {K[0]},{K[1]}  J {J[0]},{J[1]}  junction ' + ' '.join(f'{X[0]},{X[1]}' for X in XS))
