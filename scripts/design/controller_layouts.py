@@ -25,6 +25,7 @@ open when every square strictly between its ends must be empty:
 Coordinates are relative to p0 = (0,0); merged_controller.py takes them as they are printed.
 
     python3 scripts/design/controller_layouts.py [--stops 3] [--box 5] [--kinds qq] [--mode E] [--captures]
+        [--down]
 
 `--kinds` gives the black and white carriers' pieces: q (queen), r (rook) or b (bishop).
 """
@@ -38,6 +39,8 @@ ap.add_argument('--kinds', default='qq')
 ap.add_argument('--mode', default='E', choices=['E', 'GH'])
 ap.add_argument('--captures', action='store_true',
                 help='a carrier at home may capture a wall piece if that loses it at once')
+ap.add_argument('--down', action='store_true',
+                help="C's channel leaves downward: C sits on a diagonal above p0 and slides through it")
 A = ap.parse_args()
 
 DIRS = [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)]
@@ -199,6 +202,9 @@ def layouts():
             for c in rng:
                 mX = line(c, P0, CD)
                 if c in (P0, P1, BLK, eT, eF, h) or c in sQ or not short(mX) or set(mX) & {P1, BLK, h, eT, eF}:
+                    continue
+                # (--down) C comes down a diagonal onto p0, so its channel goes on down into Black's wall
+                if A.down and not (c[1] >= 1 and abs(c[0]) == c[1]):
                     continue
                 base = sQ | set(mX)
                 if A.mode == 'E':
