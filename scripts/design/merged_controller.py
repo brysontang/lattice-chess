@@ -30,7 +30,13 @@ With --captures, a queen at home may also capture a wall piece, if the
 other side can then capture it at once (the stray queen is lost, as on any other square).
 
     python3 scripts/design/merged_controller.py h c E [--relaxed] [--captures] [--clean] [--channels]
-        [--runs K [--global] [--vdir dx,dy] [--ndir dx,dy]] [--ownline] [--size n] [--margin m] [--core]
+        [--runs K [--global] [--vdir dx,dy] [--ndir dx,dy] [--part dx,dy:L]] [--ownline] [--size n]
+        [--margin m] [--core]
+
+--part dx,dy:L makes Q's two channels part after their first stops: the not-v channel goes on from
+its first stop in direction (dx,dy) for L squares, and the v channel straight on for L squares,
+every one of them empty and lost for a black queen (in plain wall the two channels cannot run
+side by side, docs/PSPACE-PLAN.md, "A tiny instance").
     python3 scripts/design/merged_controller.py h c G H ...   (separate clock squares)
     e.g.  python3 scripts/design/merged_controller.py 1,-3 0,-1 2,-3 --channels --margin 3
 """
@@ -48,7 +54,7 @@ def parse(s):
 # A layout is given relative to the flip pawn's square p0 = (0,0), as listed by
 # controller_layouts.py: Q's home h, C's home c and the clock square E. The exits are on the file
 # beside the pawn: eT = (dx,1), eF = (dx,2) with dx = +1 or -1, taken from h's side.
-args = [a for i, a in enumerate(sys.argv[1:], 1) if not a.startswith('--') and sys.argv[i - 1] not in ('--margin', '--fix', '--size', '--runs', '--vdir', '--ndir')]
+args = [a for i, a in enumerate(sys.argv[1:], 1) if not a.startswith('--') and sys.argv[i - 1] not in ('--margin', '--fix', '--size', '--runs', '--vdir', '--ndir', '--part')]
 RELAXED = '--relaxed' in sys.argv
 CAPTURES = '--captures' in sys.argv
 CLEAN = '--clean' in sys.argv
@@ -409,14 +415,34 @@ if '--runs' in sys.argv:
         return dict(zip(sel, options))
 
     oU, oS = with_(UNSET, q=eF), with_(SET, q=eT)
+    PART = None
+    if '--part' in sys.argv:
+        d_, l_ = sys.argv[sys.argv.index('--part') + 1].split(':')
+        PART = (tuple(int(t) for t in d_.split(',')), int(l_))
+
+    def leg(t, d, st):
+        """The L squares on from the stop t in direction d: empty, and lost for a black queen."""
+        sq = [(t[0] + i * d[0], t[1] + i * d[1]) for i in range(1, PART[1] + 1)]
+        if any(q not in Gd.var for q in sq):
+            return False
+        return And([Gd.empty(q, {}) for q in sq] + [can_capture(with_(st, q=q), 'w', q) for q in sq])
+
     GROUP[0] = 'runs: not-v leaves eF'
-    pick('n', runs(eF, NDIR), lambda t: And(
+    nsel = pick('n', runs(eF, NDIR), lambda t: And(
         Not(can_capture(with_(UNSET, q=t), 'w', t)), Not(can_capture(with_(UNSET, q=t, c=G), 'w', t)),
         Not(reach(UNSET, 'b', h, t)), Not(reach(SET, 'b', h, t)), Not(reach(oS, 'b', eT, t))))
     GROUP[0] = 'runs: v leaves eT'
-    pick('v', runs(eT, VDIR), lambda t: And(
+    vsel = pick('v', runs(eT, VDIR), lambda t: And(
         Not(can_capture(with_(SET, q=t), 'w', t)), Not(can_capture(with_(SET, q=t, c=G), 'w', t)),
         Not(reach(UNSET, 'b', h, t)), Not(reach(SET, 'b', h, t)), Not(reach(oU, 'b', eF, t))))
+    if PART:
+        unit = lambda a, b: ((b[0] > a[0]) - (b[0] < a[0]), (b[1] > a[1]) - (b[1] < a[1]))
+        GROUP[0] = 'part: the not-v channel turns after its first stop'
+        for b, (t, way) in nsel.items():
+            add(Implies(b, leg(t, PART[0], UNSET)))
+        GROUP[0] = 'part: the v channel runs straight on'
+        for b, (t, way) in vsel.items():
+            add(Implies(b, leg(t, unit(eT, t), SET)))
     GROUP[0] = "runs: C's channel leaves p0"
     # C stops on p0 (its exit) and leaves it in any direction; the stop cannot be reached from home
     # (in the line from c through p0 it would only bypass p0 once the pawn has pushed)
