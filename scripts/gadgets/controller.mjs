@@ -378,39 +378,49 @@ export function checkControllerGlobal({ quiet = false } = {}) {
 
 /**
  * The same controller with its two literal channels parting (docs/PSPACE-PLAN.md, "A tiny
- * instance"), 19 x 19: `merged_controller.py 1,-3 0,-1 2,-3 --relaxed --captures --runs 5 --global
- * --part 0,1:3 --size 19`. In plain wall Q's two channels cannot run side by side on neighbouring
- * diagonals, as they leave CONTROLLER_GLOBAL_ROWS. Here the not-v channel stops first on (11,12)
- * and goes on up the file x = 11, and the v channel stops on (12,12) and goes on up its diagonal.
+ * instance"), 23 x 23. In plain wall Q's two channels cannot run side by side on neighbouring
+ * diagonals, as they leave CONTROLLER_GLOBAL_ROWS. Here the not-v channel stops first on (13,14)
+ * and goes on up the file x = 13, and the v channel stops on (14,14) and goes on up its diagonal.
+ * z3 found it in two steps: `merged_controller.py 1,-3 0,-1 2,-3 --relaxed --captures --runs 5
+ * --global --part 0,1:3 --size 19` (22 minutes), then, moved two squares up and right onto
+ * 23 x 23, a repair of the window 15,14,21,20 with both legs open to the edge of the board
+ * (`--partopen "2,3:0,1;3,3" --base ... --window 15,14,21,20`, 21 minutes). The not-v file runs
+ * on through plain wall. The v leg cannot: z3 keeps black pawns under every one of its squares, so
+ * it is a diagonal of the kind the crossing region has (White's wall above, the checkerboard
+ * below), and like those it cannot run on into solid White's wall.
  */
 export const CONTROLLER_PARTED_ROWS = [
-  'PPPPPPPPPPPPPPPPPPK',
-  'PPPPPPPPPPPPPPPPPPP',
-  'PBP.PRPPBPPPPPRPPPP',
-  'PRPBpPRBRBP.PPP.pPP',
-  'PBP.B.BRRRP.P..pP.P',
-  'PBRBPBRRPPP...pPp.P',
-  'PPPRPRRRRPP...P.P.P',
-  'PRBBRPBRRP..p.PBRBP',
-  'PPBRBPPRP..pP.PRRPP',
-  'pPPPRBPPPP.p.pPPRPp',
-  'p.pBPPPP.Q.PpPpBP.p',
-  'p.PpPpp.p...P.P.Ppp',
-  'p.ppprrbppq.PpPp.pp',
-  'pbrprppprpp.pBpPppp',
-  'p.bbprppbpppPpP.ppp',
-  'pbrprprb.ppppPppppp',
-  'prpprrp.bprpp.ppbpp',
-  'ppppppppppppppppppp',
-  'kpppppppppppppppppp',
+  'KPPPPPPPPPPPPPPPPPPPPPP',
+  'PPPPPPPPPPPPPPPPPPPPPPP',
+  'PPPPPPPPPPPPP.PPPPPP.PP',
+  'PPPPPPPPPPPPP.PPRPP.pPP',
+  'PPPBP.PRPPBPP.PPPP.pP.P',
+  'PPPRPBpPRBRBP.PRP.pPp.P',
+  'PPPBP.B.BRRRP.PP.pP.p.P',
+  'PPPBRBPBRRPPP...pPp.P.P',
+  'PPPPPRPRRRRPP...P.P.PBP',
+  'PPPRBBRPBRRP..p.PBRBPPP',
+  'PPPPBRBPPRP..pP.PRRPPPP',
+  'pppPPPRBPPPP.p.pPPRPppp',
+  'ppp.pBPPPP.Q.PpPpBP.ppp',
+  'ppp.PpPpp.p...P.P.Ppppp',
+  'ppp.ppprrbppq.PpPp.pppp',
+  'pppbrprppprpp.pBpPppppp',
+  'ppp.bbprppbpppPpP.ppppp',
+  'pppbrprprb.ppppPppppppp',
+  'ppprpprrp.bprpp.ppbpppp',
+  'ppppppppppppppppppppppp',
+  'ppppppppppppppppppppppp',
+  'ppppppppppppppppppppppp',
+  'kpppppppppppppppppppppp',
 ];
 
-export const CONTROLLER_PARTED_LAYOUT = { p0: [9, 9], p1: [9, 10], eT: [10, 10], eF: [10, 11], h: [10, 6], c: [9, 8], E: [11, 6] };
+export const CONTROLLER_PARTED_LAYOUT = { p0: [11, 11], p1: [11, 12], eT: [12, 12], eF: [12, 13], h: [12, 8], c: [11, 10], E: [13, 8] };
 
-/** The legs past the first stops: the not-v file and the v diagonal. */
+/** The legs past the first stops: the not-v file and the v diagonal, to the top of the board. */
 export const CONTROLLER_PARTED_LEGS = {
-  notV: { stop: '11,12', leg: ['11,13', '11,14', '11,15'] },
-  v: { stop: '12,12', leg: ['13,13', '14,14', '15,15'] },
+  notV: { stop: '13,14', leg: ['13,15', '13,16', '13,17', '13,18', '13,19', '13,20'] },
+  v: { stop: '14,14', leg: ['15,15', '16,16', '17,17', '18,18', '19,19', '20,20'] },
 };
 
 /**
