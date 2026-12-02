@@ -40,6 +40,8 @@ side by side, docs/PSPACE-PLAN.md, "A tiny instance").
 --partopen nx,ny:dx,dy;vx,vy fixes the two first stops (relative to p0) and runs both legs on
 through plain wall to the edge of the board, so that z3 puts no cap at their ends: every leg square
 in the window must be empty and lost. White's king then stands in the top left corner.
+--base FILE --window x0,y0,x1,y1 repairs a board found before (FILE holds its rows, as printed):
+every square outside the window keeps its piece, and z3 only fills the window.
     python3 scripts/design/merged_controller.py h c G H ...   (separate clock squares)
     e.g.  python3 scripts/design/merged_controller.py 1,-3 0,-1 2,-3 --channels --margin 3
 """
@@ -57,7 +59,7 @@ def parse(s):
 # A layout is given relative to the flip pawn's square p0 = (0,0), as listed by
 # controller_layouts.py: Q's home h, C's home c and the clock square E. The exits are on the file
 # beside the pawn: eT = (dx,1), eF = (dx,2) with dx = +1 or -1, taken from h's side.
-args = [a for i, a in enumerate(sys.argv[1:], 1) if not a.startswith('--') and sys.argv[i - 1] not in ('--margin', '--fix', '--size', '--runs', '--vdir', '--ndir', '--part', '--partopen')]
+args = [a for i, a in enumerate(sys.argv[1:], 1) if not a.startswith('--') and sys.argv[i - 1] not in ('--margin', '--fix', '--size', '--runs', '--vdir', '--ndir', '--part', '--partopen', '--base', '--window')]
 RELAXED = '--relaxed' in sys.argv
 CAPTURES = '--captures' in sys.argv
 CLEAN = '--clean' in sys.argv
@@ -76,6 +78,13 @@ eT, eF, h, c, G, H = at((dx, 1)), at((dx, 2)), at(rel_h), at(rel_c), at(rel_G), 
 bg = {(x, y): ('P' if y >= P0[1] + 1 else 'p') for y in range(N) for x in range(N)}
 bg[(N - 1, N - 1)] = 'K'
 bg[(0, 0)] = 'k'
+BASE = None
+if '--base' in sys.argv:
+    import re as _re
+    _rows = [l.strip() for l in open(sys.argv[sys.argv.index('--base') + 1]) if _re.fullmatch(r'[.PpNnBbRrQqKk]+', l.strip()) and len(l.strip()) == N]
+    assert len(_rows) == N, 'the base board must be N x N'
+    BASE = {(x, y): _rows[N - 1 - y][x] for y in range(N) for x in range(N)}
+    bg.update(BASE)
 OPENLEGS = None
 if '--partopen' in sys.argv:
     # (--partopen) the two first stops are fixed, and both legs run on through plain wall
@@ -92,8 +101,9 @@ if '--partopen' in sys.argv:
             k += 1
         return out
     OPENLEGS = {'n': (NSTOP, ray_to_edge(NSTOP, NLEGDIR)), 'v': (VSTOP, ray_to_edge(VSTOP, VLEGDIR))}
-    bg[(N - 1, N - 1)] = 'P'
-    bg[(0, N - 1)] = 'K'
+    if BASE is None:
+        bg[(N - 1, N - 1)] = 'P'
+        bg[(0, N - 1)] = 'K'
     legsq = {q for _, sqs in OPENLEGS.values() for q in sqs}
     for q in legsq:
         bg[q] = '.'
@@ -110,6 +120,10 @@ if '--margin' in sys.argv:  # or only the core's bounding box plus a margin
     x0, y0 = max(1, min(xs) - mg), max(2, min(ys) - mg)
     w, hgt = min(N - 2, max(xs) + mg) - x0 + 1, min(N - 3, max(ys) + mg) - y0 + 1
 free = [(x, y) for x in range(x0, x0 + w) for y in range(y0, y0 + hgt) if (x, y) not in core]
+in_window = lambda q: x0 <= q[0] < x0 + w and y0 <= q[1] < y0 + hgt
+if '--window' in sys.argv:
+    wx0, wy0, wx1, wy1 = (int(t) for t in sys.argv[sys.argv.index('--window') + 1].split(','))
+    free = [s_ for s_ in free if wx0 <= s_[0] <= wx1 and wy0 <= s_[1] <= wy1]
 Gd = Gadget(N, bg, free, alpha='.PpNnBbRr' if N < 16 else '.PpBbRr')
 S = Gd.solver
 region = [(x, y) for x in range(x0 - 2, x0 + w + 2) for y in range(y0 - 2, y0 + hgt + 2)
@@ -429,7 +443,7 @@ if '--runs' in sys.argv:
             way = []
             for k in range(1, K + 1):
                 t = (start[0] + k * d[0], start[1] + k * d[1])
-                if t not in Gd.var:
+                if not in_window(t) or t in core:
                     break
                 out.append((t, list(way)))
                 way.append(t)
@@ -451,7 +465,7 @@ if '--runs' in sys.argv:
     def leg(t, d, st):
         """The L squares on from the stop t in direction d: empty, and lost for a black queen."""
         sq = [(t[0] + i * d[0], t[1] + i * d[1]) for i in range(1, PART[1] + 1)]
-        if any(q not in Gd.var for q in sq):
+        if any(not in_window(q) for q in sq):
             return False
         return And([Gd.empty(q, {}) for q in sq] + [can_capture(with_(st, q=q), 'w', q) for q in sq])
 
@@ -466,7 +480,7 @@ if '--runs' in sys.argv:
     if OPENLEGS:
         def openleg(key_, st):
             t, sqs = OPENLEGS[key_]
-            inwin = [q for q in sqs if q in Gd.var]
+            inwin = [q for q in sqs if in_window(q)]
             return And([Gd.empty(q, {}) for q in inwin] + [can_capture(with_(st, q=q), 'w', q) for q in inwin])
         GROUP[0] = 'partopen: the not-v channel stops first where it turns'
         add(Or([b for b, (t, way) in nsel.items() if t == OPENLEGS['n'][0]] or [False]))
