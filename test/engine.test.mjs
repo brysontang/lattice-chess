@@ -12,7 +12,7 @@ import { check as checkSwitch } from '../scripts/gadgets/switch.mjs';
 import { checkSize as checkSnakeSize, checkSearch as checkSnakeSearch, startRows as snakeStartRows }
   from '../scripts/gadgets/snake.mjs';
 import { check as checkWalk } from '../scripts/gadgets/walk.mjs';
-import { check as checkController, checkController as checkMergedController, checkControllerGlobal, CONTROLLER_ROWS, mirror, legal }
+import { check as checkController, checkController as checkMergedController, checkControllerGlobal, checkControllerParted, CONTROLLER_ROWS, mirror, legal }
   from '../scripts/gadgets/controller.mjs';
 import { check as checkSegments } from '../scripts/gadgets/segment.mjs';
 import { check as checkCrossings, checkCrossing, buildBoundary, switchDistances, CROSSINGS, buildGrid, checkGrid, checkCorridors } from '../scripts/gadgets/crossing.mjs';
@@ -359,6 +359,11 @@ test('PSPACE plan: the controller in the global layout, with every channel isola
   assert.deepEqual(r.stops.notV, ['9,10', '10,11', '11,12']);
   assert.deepEqual(r.stops.v, ['11,11', '12,12']);
   assert.ok(r.stops.detour.length > 0);
+});
+
+test('PSPACE plan: a controller whose two literal channels part, one up a file and one up its diagonal', () => {
+  // in plain wall the two channels cannot run side by side (controller.mjs, CONTROLLER_PARTED_ROWS)
+  assert.deepEqual([...checkControllerParted({ quiet: true })], []);
 });
 
 test('PSPACE plan: a crossing region of files and diagonals, with islands as local patches', () => {

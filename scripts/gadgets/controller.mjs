@@ -376,9 +376,72 @@ export function checkControllerGlobal({ quiet = false } = {}) {
   return r;
 }
 
+/**
+ * The same controller with its two literal channels parting (docs/PSPACE-PLAN.md, "A tiny
+ * instance"), 19 x 19: `merged_controller.py 1,-3 0,-1 2,-3 --relaxed --captures --runs 5 --global
+ * --part 0,1:3 --size 19`. In plain wall Q's two channels cannot run side by side on neighbouring
+ * diagonals, as they leave CONTROLLER_GLOBAL_ROWS. Here the not-v channel stops first on (11,12)
+ * and goes on up the file x = 11, and the v channel stops on (12,12) and goes on up its diagonal.
+ */
+export const CONTROLLER_PARTED_ROWS = [
+  'PPPPPPPPPPPPPPPPPPK',
+  'PPPPPPPPPPPPPPPPPPP',
+  'PBP.PRPPBPPPPPRPPPP',
+  'PRPBpPRBRBP.PPP.pPP',
+  'PBP.B.BRRRP.P..pP.P',
+  'PBRBPBRRPPP...pPp.P',
+  'PPPRPRRRRPP...P.P.P',
+  'PRBBRPBRRP..p.PBRBP',
+  'PPBRBPPRP..pP.PRRPP',
+  'pPPPRBPPPP.p.pPPRPp',
+  'p.pBPPPP.Q.PpPpBP.p',
+  'p.PpPpp.p...P.P.Ppp',
+  'p.ppprrbppq.PpPp.pp',
+  'pbrprppprpp.pBpPppp',
+  'p.bbprppbpppPpP.ppp',
+  'pbrprprb.ppppPppppp',
+  'prpprrp.bprpp.ppbpp',
+  'ppppppppppppppppppp',
+  'kpppppppppppppppppp',
+];
+
+export const CONTROLLER_PARTED_LAYOUT = { p0: [9, 9], p1: [9, 10], eT: [10, 10], eF: [10, 11], h: [10, 6], c: [9, 8], E: [11, 6] };
+
+/** The legs past the first stops: the not-v file and the v diagonal. */
+export const CONTROLLER_PARTED_LEGS = {
+  notV: { stop: '11,12', leg: ['11,13', '11,14', '11,15'] },
+  v: { stop: '12,12', leg: ['13,13', '14,14', '15,15'] },
+};
+
+/**
+ * Engine check of CONTROLLER_PARTED_ROWS: every scenario of the merged controller, a first stop
+ * for every channel and clock (`runStops`), the two first stops above among them, and a black
+ * queen lost at once (to a capture Black cannot answer) on every square of the two legs, in its
+ * channel's state, with C at home or on the clock square.
+ */
+export function checkControllerParted({ quiet = false } = {}) {
+  const rows = CONTROLLER_PARTED_ROWS, L = CONTROLLER_PARTED_LAYOUT;
+  const r = checkMerged(rows, L, { relaxed: true, captures: true, clean: false, channels: false });
+  const stops = runStops(rows, L);
+  for (const [k, v] of Object.entries(stops)) if (!v.length) r.push(`no first stop for ${k}`);
+  for (const [name, { stop }] of Object.entries(CONTROLLER_PARTED_LEGS)) if (!stops[name].includes(stop)) r.push(`${stop} is not a first stop of ${name}`);
+  const SET = { [key(L.p0)]: '.', [key(L.p1)]: 'P' };
+  for (const [name, { leg }] of Object.entries(CONTROLLER_PARTED_LEGS)) {
+    for (const s of leg) {
+      for (const cE of [false, true]) {
+        const over = { ...(name === 'v' ? SET : {}), [key(L.h)]: '.', [s]: 'q', ...(cE ? { [key(L.c)]: '.', [key(L.E)]: 'Q' } : {}) };
+        if (!cleanCapture(variant(rows, over), 'w', s)) r.push(`${name} leg: a queen on ${s} is not lost${cE ? ' with C on E' : ''}`);
+      }
+    }
+  }
+  if (!quiet) console.log(r.length ? r.join('\n') : 'controller with parting channels: every scenario holds, and both legs are lost');
+  return r;
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const ok = check();
   const r = checkController();
   const g = checkControllerGlobal();
-  if (!ok || r.length || g.length) process.exitCode = 1;
+  const pr = checkControllerParted();
+  if (!ok || r.length || g.length || pr.length) process.exitCode = 1;
 }
