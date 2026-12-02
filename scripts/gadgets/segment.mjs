@@ -186,23 +186,24 @@ export function families(N = 20) {
 /**
  * A turn in a hostile corridor: a black queen's corridor through White's wall runs up a diagonal
  * to the corner (13,12), where the queen stops, and on up the file x = 13
- * (`scripts/design/turn.py --local --legs 7,5 --size 21`). Below the corner the diagonal runs
- * through plain wall, so it can come from far away. A literal channel needs one: it leaves its
+ * (`scripts/design/turn.py --local --open --legs 7,5 --size 21`). Below the corner the diagonal
+ * runs through plain wall, so it can come from far away, and the file runs up to the top of the
+ * board with no piece of z3's at its end, so it can go on as far as it needs to. A literal channel needs one: it leaves its
  * controller on a diagonal, but it can only come into the crossing region up a file
  * (docs/PSPACE-PLAN.md, "A tiny instance").
  */
 export const HOSTILE_TURN_ROWS = [
   'PPPPPPPPPPPPPPPPPPPPK',
-  'PPPPPPPPPPPBBBPPPPPPP',
-  'PPPPPPPPPPPRRPPRPPPPP',
+  'PPPPPPPPPPPRPBPBPPPPP',
   'PPPPPPPPPPPRP.PRPPPPP',
-  'PPPPPPPPPPPRP.PPPPPPP',
-  'PPPPPPPPPPPPP.PRPPPPP',
-  'PPPPPPPPPPPPP.PRPPPPP',
-  'PPPPPPPPPPBPP.PRPPPPP',
-  'PPPPPPPPPPRPP.PBPPPPP',
+  'PPPPPPPPPPPBP.PPPPPPP',
+  'PPPPPPPPPPPBP.P.PPPPP',
+  'PPPPPPPPPPP.P.P.PPPPP',
+  'PPPPPPPPPPPBP.PBPPPPP',
+  'PPPPPPPPPPPPP.PPPPPPP',
+  'PPPPPPPPPPP.P.PPPPPPP',
   'PPPPPPPPPPPB.BRBPPPPP',
-  'PPPPPPPPPPP.BPRRPPPPP',
+  'PPPPPPPPPPB.BPBRPPPPP',
   'PPPPPPPPPP.BPRBPPPPPP',
   'PPPPPPPPP.BPPPPPPPPPP',
   'PPPPPPPP.BPPPPPPPPPPP',
@@ -217,7 +218,7 @@ export const HOSTILE_TURN_ROWS = [
 
 export const HOSTILE_TURN = {
   rows: HOSTILE_TURN_ROWS,
-  corridor: '6,5 7,6 8,7 9,8 10,9 11,10 12,11 13,12 13,13 13,14 13,15 13,16 13,17'.split(' '),
+  corridor: '6,5 7,6 8,7 9,8 10,9 11,10 12,11 13,12 13,13 13,14 13,15 13,16 13,17 13,18'.split(' '),
   corner: '13,12',
 };
 

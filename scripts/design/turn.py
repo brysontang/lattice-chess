@@ -13,10 +13,12 @@ The legs end inside the board (--legs L1,L2), not at its edge, where a queen tha
 pawn past a corridor's end could not be taken back.
 
 With --local, E0 is no stop and z3 places pieces only near the corner and the file: the diagonal
-below runs through plain wall, so that it can come from far away (a controller's channel).
+below runs through plain wall, so that it can come from far away (a controller's channel). With
+--open, the file also runs on through plain wall past its L2 squares, up to the top of the board,
+so that it can go on as far as it needs to.
 
     python3 scripts/design/turn.py [--first 1,1] [--then 0,1] [--legs 4,5] [--size 17]
-        [--margin 2] [--local] [--core | --finecore]
+        [--margin 2] [--local] [--open] [--core | --finecore]
 """
 import os
 import sys
@@ -44,7 +46,14 @@ E0 = (N // 2 - L1 * FIRST[0] // 2 - 1, SEAM + 3)
 C = (E0[0] + L1 * FIRST[0], E0[1] + L1 * FIRST[1])
 leg1 = [(E0[0] + k * FIRST[0], E0[1] + k * FIRST[1]) for k in range(1, L1 + 1)]
 leg2 = [(C[0] + k * THEN[0], C[1] + k * THEN[1]) for k in range(1, L2 + 1)]
-corr = [E0] + leg1 + leg2
+OPEN = '--open' in sys.argv
+tail = []
+if OPEN:
+    k = L2 + 1
+    while 1 <= C[0] + k * THEN[0] <= N - 2 and C[1] + k * THEN[1] <= N - 3:
+        tail.append((C[0] + k * THEN[0], C[1] + k * THEN[1]))
+        k += 1
+corr = [E0] + leg1 + leg2 + tail
 assert all(1 <= x <= N - 2 and SEAM + 2 <= y <= N - 3 for x, y in corr), 'the corridor leaves the board'
 LOCAL = '--local' in sys.argv
 stops = [C] if LOCAL else [E0, C]

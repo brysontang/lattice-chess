@@ -37,6 +37,9 @@ other side can then capture it at once (the stray queen is lost, as on any other
 its first stop in direction (dx,dy) for L squares, and the v channel straight on for L squares,
 every one of them empty and lost for a black queen (in plain wall the two channels cannot run
 side by side, docs/PSPACE-PLAN.md, "A tiny instance").
+--partopen nx,ny:dx,dy;vx,vy fixes the two first stops (relative to p0) and runs both legs on
+through plain wall to the edge of the board, so that z3 puts no cap at their ends: every leg square
+in the window must be empty and lost. White's king then stands in the top left corner.
     python3 scripts/design/merged_controller.py h c G H ...   (separate clock squares)
     e.g.  python3 scripts/design/merged_controller.py 1,-3 0,-1 2,-3 --channels --margin 3
 """
@@ -54,7 +57,7 @@ def parse(s):
 # A layout is given relative to the flip pawn's square p0 = (0,0), as listed by
 # controller_layouts.py: Q's home h, C's home c and the clock square E. The exits are on the file
 # beside the pawn: eT = (dx,1), eF = (dx,2) with dx = +1 or -1, taken from h's side.
-args = [a for i, a in enumerate(sys.argv[1:], 1) if not a.startswith('--') and sys.argv[i - 1] not in ('--margin', '--fix', '--size', '--runs', '--vdir', '--ndir', '--part')]
+args = [a for i, a in enumerate(sys.argv[1:], 1) if not a.startswith('--') and sys.argv[i - 1] not in ('--margin', '--fix', '--size', '--runs', '--vdir', '--ndir', '--part', '--partopen')]
 RELAXED = '--relaxed' in sys.argv
 CAPTURES = '--captures' in sys.argv
 CLEAN = '--clean' in sys.argv
@@ -73,6 +76,31 @@ eT, eF, h, c, G, H = at((dx, 1)), at((dx, 2)), at(rel_h), at(rel_c), at(rel_G), 
 bg = {(x, y): ('P' if y >= P0[1] + 1 else 'p') for y in range(N) for x in range(N)}
 bg[(N - 1, N - 1)] = 'K'
 bg[(0, 0)] = 'k'
+OPENLEGS = None
+if '--partopen' in sys.argv:
+    # (--partopen) the two first stops are fixed, and both legs run on through plain wall
+    spec_n, spec_v = sys.argv[sys.argv.index('--partopen') + 1].split(';')
+    sn, dn_ = spec_n.split(':')
+    NSTOP, NLEGDIR = at(parse(sn)), parse(dn_)
+    VSTOP = at(parse(spec_v))
+    VLEGDIR = ((VSTOP[0] > eT[0]) - (VSTOP[0] < eT[0]), (VSTOP[1] > eT[1]) - (VSTOP[1] < eT[1]))
+
+    def ray_to_edge(t, d):
+        out, k = [], 1
+        while 1 <= t[0] + k * d[0] <= N - 2 and 2 <= t[1] + k * d[1] <= N - 3:
+            out.append((t[0] + k * d[0], t[1] + k * d[1]))
+            k += 1
+        return out
+    OPENLEGS = {'n': (NSTOP, ray_to_edge(NSTOP, NLEGDIR)), 'v': (VSTOP, ray_to_edge(VSTOP, VLEGDIR))}
+    bg[(N - 1, N - 1)] = 'P'
+    bg[(0, N - 1)] = 'K'
+    legsq = {q for _, sqs in OPENLEGS.values() for q in sqs}
+    for q in legsq:
+        bg[q] = '.'
+    for q in legsq:
+        u = (q[0], q[1] - 1)
+        if u not in legsq and bg.get(u) == 'P':
+            bg[u] = 'B'
 core = {p0: 'P', p1: '.', eT: '.', eF: '.', h: 'q', G: '.', H: '.', c: 'Q'}
 bg.update(core)
 x0, y0, w, hgt = 1, 2, N - 2, N - 4  # window: off the first and last two ranks
@@ -435,6 +463,17 @@ if '--runs' in sys.argv:
     vsel = pick('v', runs(eT, VDIR), lambda t: And(
         Not(can_capture(with_(SET, q=t), 'w', t)), Not(can_capture(with_(SET, q=t, c=G), 'w', t)),
         Not(reach(UNSET, 'b', h, t)), Not(reach(SET, 'b', h, t)), Not(reach(oU, 'b', eF, t))))
+    if OPENLEGS:
+        def openleg(key_, st):
+            t, sqs = OPENLEGS[key_]
+            inwin = [q for q in sqs if q in Gd.var]
+            return And([Gd.empty(q, {}) for q in inwin] + [can_capture(with_(st, q=q), 'w', q) for q in inwin])
+        GROUP[0] = 'partopen: the not-v channel stops first where it turns'
+        add(Or([b for b, (t, way) in nsel.items() if t == OPENLEGS['n'][0]] or [False]))
+        add(openleg('n', UNSET))
+        GROUP[0] = 'partopen: the v channel stops first where it goes on'
+        add(Or([b for b, (t, way) in vsel.items() if t == OPENLEGS['v'][0]] or [False]))
+        add(openleg('v', SET))
     if PART:
         unit = lambda a, b: ((b[0] > a[0]) - (b[0] < a[0]), (b[1] > a[1]) - (b[1] < a[1]))
         GROUP[0] = 'part: the not-v channel turns after its first stop'
