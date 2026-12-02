@@ -32,27 +32,33 @@ function diff(rows, background) {
 }
 
 /**
- * The controller in the bottom left corner of an N x N board of plain walls (White's from row 10
- * up, Black's below, as on the controller's own board), the v diagonal on to the corner at
- * (corner, corner) and a file up from there, and the not-v file x = 11 on up. The files stop
- * `top` rows below the top edge. Returns { rows, L, files: { notV, v }, corner, corridor }.
+ * The controller in the bottom left corner of an N x N board of plain walls (White's above p0's
+ * rank, Black's from there down, as on the controller's own board), the v diagonal on from its
+ * leg to the corner at (corner, corner) and a file up from there, and the not-v file on up from
+ * its leg. The files stop `top` rows below the top edge. By default the corner is twelve columns
+ * right of the not-v file. Returns { rows, L, files: { notV, v }, corner, corridor, vRoute, tops }.
  */
-export function buildEntry({ N = 44, corner = 23, top = 3 } = {}) {
-  const g = Array.from({ length: N }, (_, y) => Array.from({ length: N }, () => (y >= 10 ? 'P' : 'p')));
+export function buildEntry({ N = 48, corner = null, top = 3 } = {}) {
+  const L = CONTROLLER_PARTED_LAYOUT, seam = L.p0[1] + 1;
+  const plain = (x, y) => (y >= seam ? 'P' : 'p');
+  const g = Array.from({ length: N }, (_, y) => Array.from({ length: N }, (_, x) => plain(x, y)));
   g[N - 1][N - 1] = 'K';
   g[0][0] = 'k';
   // the controller, as it differs from its own plain walls
   const C = CONTROLLER_PARTED_ROWS;
-  for (const [k, v] of Object.entries(diff(C, (x, y) => (y >= 10 ? 'P' : 'p')))) {
+  for (const [k, v] of Object.entries(diff(C, plain))) {
     const [x, y] = sq(k);
     g[y][x] = v;
   }
-  // the corridors beyond the controller's board (cut in last, over whatever the gadgets put at
+  // the corridors beyond the controller's legs (cut in last, over whatever the gadgets put at
   // their own corridors' ends)
+  const nLeg = CONTROLLER_PARTED_LEGS.notV.leg.map(sq), vLeg = CONTROLLER_PARTED_LEGS.v.leg.map(sq);
+  const fx = nLeg[0][0], [vx, vy] = vLeg[vLeg.length - 1];
+  corner ??= fx + 12;
   const notV = [], vdiag = [], vfile = [];
-  for (let y = 16; y <= N - 1 - top; y++) notV.push([11, y]);
-  for (let t = 16; t < corner; t++) vdiag.push([t, t]);
-  for (let y = corner + 1; y <= N - 1 - top; y++) vfile.push([corner, y]);
+  for (let y = nLeg[nLeg.length - 1][1] + 1; y <= N - 1 - top; y++) notV.push([fx, y]);
+  for (let t = 1; vx + t < corner; t++) vdiag.push([vx + t, vy + t]);
+  for (let y = corner + (vy - vx) + 1; y <= N - 1 - top; y++) vfile.push([corner, y]);
   const corridor = [...notV, ...vdiag, [corner, corner], ...vfile];
   const cs = new Set(corridor.map(key));
   // the turn's walls around its corner
