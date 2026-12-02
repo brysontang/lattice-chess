@@ -8,6 +8,8 @@
   "scripts": {
     "start": "node server.mjs",
     "test": "node --test test/engine.test.mjs",
+    "test:slow": "node --test test/slow.test.mjs",
+    "test:all": "node --test test/engine.test.mjs test/slow.test.mjs",
     "analyze": "node test/balance.mjs",
     "prove": "cd lean && lake build",
     "crosscheck": "node scripts/export-crosscheck.mjs | (cd lean && lake exe crosscheck)",

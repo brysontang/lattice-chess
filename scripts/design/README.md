@@ -10,7 +10,9 @@ and need Python 3 with `pip install z3-solver`. The JS engine and `npm test` do 
 - `controller_layouts.py`: lists the core layouts a merged Boolean controller can have, by
   necessary conditions alone (no z3). It is fast; run it before spending solver time.
 - `merged_controller.py`: the walls of a merged controller for one of those layouts; `--channels`
-  also leaves room for the literal channels, the detour and both clocks to leave it.
+  also leaves room for the literal channels, the detour and both clocks to leave it, and
+  `--runs K --global` makes each channel leave in a straight run (`--vdir`, `--ndir` fix the
+  directions of Q's two channels).
 - `half_controller.py`: a record of a failed design, a clock queen with only its clock move.
 - `crossing.py`: the walls of a channel crossing, an island or a through-crossing, in Black's own
   wall or (`--hostile`) in White's wall as Fraenkel and Lichtenstein's corridors run
@@ -24,8 +26,16 @@ and need Python 3 with `pip install z3-solver`. The JS engine and `npm test` do 
   optionally repeating so that it can be made any length.
 - `mate.py`: the coup-de-grace channel, which ends at White's king; a queen that reaches one of its
   junctions mates (`scripts/gadgets/mate.mjs`). The model has no king moves, so this script
-  writes them out.
+  writes them out. `--junction` takes several distances, one junction per clause's exit on the
+  one channel, and `--exitlen` ends the exits a few squares past their junctions.
+- `turn.py`: a turn in a black queen's corridor through White's wall, up a diagonal to a corner
+  stop and on up a file (`HOSTILE_TURN` in `scripts/gadgets/segment.mjs`); `--local` keeps the
+  diagonal below the corner in plain wall.
+- `paired_controller.py`, `paired_layouts.py`: the one-way controller, a pair of variables that
+  share one target so that only one of them can be set, and the filter of its layouts. z3 finds
+  no walls for any layout that passes the filter (docs/PSPACE-PLAN.md, "Two-literal terms");
+  `scripts/gadgets/paired.mjs` would check a solution with the engine.
 
 The model leaves out kings, double pushes, promotions and adaptive knights, so keep gadgets away
 from all of these. The JS engine is the ground truth: every board found here is re-checked by its
-gadget script and by `npm test`.
+gadget script and by `npm test` (the largest composed boards by `npm run test:slow`).

@@ -21,7 +21,6 @@ import { MATE, MATE2, checkMate } from '../scripts/gadgets/mate.mjs';
 import { check as checkDelays, stretch, checkDelay, DELAY_DOWN } from '../scripts/gadgets/delay.mjs';
 import { compose as composeAttack, checkAttack } from '../scripts/gadgets/attack.mjs';
 import { check as checkFileClause } from '../scripts/gadgets/fileclause.mjs';
-import { check as checkRegion } from '../scripts/gadgets/region.mjs';
 import { readFileSync } from 'node:fs';
 import { FIGURES } from '../scripts/figures.mjs';
 
@@ -397,12 +396,6 @@ test('PSPACE plan: a clause attack end to end: altar, delay line and coup de gra
 
 test('PSPACE plan: a clause file leaves the crossing region for an altar: three queens get through in 5 moves (four in 6), two never do', () => {
   assert.ok(checkFileClause({ quiet: true, slow: false, four: 'fast' }));
-});
-
-test('PSPACE plan: a crossing region for two clauses, their altars and one coup-de-grace channel: three queens on a clause\'s islands mate in 6 moves', () => {
-  // the crossings on the other files are buildGrid's through-crossings (the grid test above);
-  // `node scripts/gadgets/region.mjs` checks them all
-  assert.ok(checkRegion({ quiet: true, all: false }));
 });
 
 test('PSPACE plan: mirror() gives the same position from the other side (Black\'s controllers)', () => {
