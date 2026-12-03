@@ -47,6 +47,10 @@ queen stops, and from there up a file to the edge of the board. The corner must 
 other square of the leg lost, and from the corner the queen can only go on along the corridor
 (or back down it, into the controller) or lose itself; there White can only move C, and Black
 only the queen.
+--cfile dx,dy (with --runs): C's channel makes its first stop at p0 + (dx,dy) and turns there down a
+file to the bottom of the board. Every square of the file must be empty and lost for a white
+queen, with Q at home or on the clock square; at the stop only C and Q move, and C only along its
+corridor (down the file, or back up the diagonal through p0) or where it is lost.
 --p0 x,y puts the flip pawn's square elsewhere than the middle of the board.
     python3 scripts/design/merged_controller.py h c G H ...   (separate clock squares)
     e.g.  python3 scripts/design/merged_controller.py 1,-3 0,-1 2,-3 --channels --margin 3
@@ -65,7 +69,7 @@ def parse(s):
 # A layout is given relative to the flip pawn's square p0 = (0,0), as listed by
 # controller_layouts.py: Q's home h, C's home c and the clock square E. The exits are on the file
 # beside the pawn: eT = (dx,1), eF = (dx,2) with dx = +1 or -1, taken from h's side.
-args = [a for i, a in enumerate(sys.argv[1:], 1) if not a.startswith('--') and sys.argv[i - 1] not in ('--margin', '--fix', '--size', '--runs', '--vdir', '--ndir', '--part', '--partopen', '--base', '--window', '--vturn', '--p0')]
+args = [a for i, a in enumerate(sys.argv[1:], 1) if not a.startswith('--') and sys.argv[i - 1] not in ('--margin', '--fix', '--size', '--runs', '--vdir', '--ndir', '--part', '--partopen', '--base', '--window', '--vturn', '--p0', '--cfile')]
 RELAXED = '--relaxed' in sys.argv
 CAPTURES = '--captures' in sys.argv
 CLEAN = '--clean' in sys.argv
@@ -125,6 +129,16 @@ if '--partopen' in sys.argv:
         u = (q[0], q[1] - 1)
         if u not in legsq and bg.get(u) == 'P':
             bg[u] = 'B'
+CSTOP, CFILE = None, []
+if '--cfile' in sys.argv:
+    # (--cfile) C's channel stops first at p0 + (dx,dy) and turns down a file to the bottom
+    CSTOP = at(parse(sys.argv[sys.argv.index('--cfile') + 1]))
+    k_ = 1
+    while CSTOP[1] - k_ >= 2:
+        CFILE.append((CSTOP[0], CSTOP[1] - k_))
+        k_ += 1
+    for q in CFILE:
+        bg[q] = '.'
 core = {p0: 'P', p1: '.', eT: '.', eF: '.', h: 'q', G: '.', H: '.', c: 'Q'}
 bg.update(core)
 x0, y0, w, hgt = 1, 2, N - 2, N - 4  # window: off the first and last two ranks
@@ -536,9 +550,36 @@ if '--runs' in sys.argv:
     GROUP[0] = "runs: C's channel leaves p0"
     # C stops on p0 (its exit) and leaves it in any direction; the stop cannot be reached from home
     # (in the line from c through p0 it would only bypass p0 once the pawn has pushed)
-    pick('C', runs(p0, DOWN), lambda t: And(
+    csel = pick('C', runs(p0, DOWN), lambda t: And(
         Not(can_capture(with_(SET, c=t), 'b', t)), Not(can_capture(with_(SET, c=t, q=H), 'b', t)),
         Not(reach(UNSET, 'w', c, t)), Not(reach(SET, 'w', c, t))))
+    if CSTOP:
+        GROUP[0] = "cfile: C's channel stops first where it turns"
+        add(Or([b for b, (t, way) in csel.items() if t == CSTOP] or [False]))
+        GROUP[0] = "cfile: the file is lost for C"
+        for q in CFILE:
+            if not in_window(q):
+                continue
+            add(Gd.empty(q, {}))
+            for qpos in (h, H):
+                add(can_capture(with_(SET, c=q, q=qpos), 'b', q))
+        GROUP[0] = "cfile: the turn is a stop"
+        CDIR = ((CSTOP[0] > p0[0]) - (CSTOP[0] < p0[0]), (CSTOP[1] > p0[1]) - (CSTOP[1] < p0[1]))
+        back, t_ = [], (CSTOP[0] - CDIR[0], CSTOP[1] - CDIR[1])
+        while 0 <= t_[0] < N and 0 <= t_[1] < N:
+            back.append(t_)
+            t_ = (t_[0] - CDIR[0], t_[1] - CDIR[1])
+        croute = set(CFILE) | set(back)
+        for qpos in (h, H):
+            o = with_(SET, c=CSTOP, q=qpos)
+            for (f, t), e in groups(o, 'b').items():
+                if f != qpos:
+                    add(Not(e))
+            for (f, t), e in groups(o, 'w').items():
+                if f != CSTOP:
+                    add(Not(e))
+                elif t not in croute:
+                    add(Implies(e, can_capture(with_(SET, c=t, q=qpos), 'b', t)))
     GROUP[0] = 'runs: the clocks leave E'
     for st in (UNSET, SET):
         sf = eF if st is UNSET else eT
