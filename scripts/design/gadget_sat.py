@@ -64,6 +64,8 @@ class Gadget:
             if not self.on(s):
                 continue
             c = self.content(s, over)
+            if isinstance(c, int) and c not in own:
+                continue  # a fixed square without a piece of `side`: it has no moves
             def has(ch):
                 return self.is_(c, [CODE[ch]])
             x, y = s
@@ -96,6 +98,8 @@ class Gadget:
                         clear = And([self.mk(self.empty(p, over)) for p in path]) if path else True
                         target_ok = Or(self.mk(self.is_(tc, [0])), self.mk(self.is_(tc, opp)))
                         out.append((s, t, And(Or([has(kk) for kk in kinds]), clear, target_ok)))
+                        if isinstance(tc, int) and tc != 0:
+                            break  # a fixed piece ends the line, as in `attackers`
                         path.append(t)
                         k += 1
         return out

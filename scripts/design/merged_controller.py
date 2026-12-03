@@ -54,6 +54,17 @@ queen, with Q at home or on the clock square; at the stop only C and Q move, and
 corridor (down the file, or back up the diagonal through p0) or where it is lost. With --cguard, Q
 cannot follow C: once C has gone, a black queen on the turn is lost, and the diagonal stops there.
 --p0 x,y puts the flip pawn's square elsewhere than the middle of the board.
+--bclock d:K:D and --wclock d:K:D give Black's and White's clock a leg from the clock square in
+direction d: K squares the clock queen slides past (empty, and lost for it), then D pieces of the
+other side, the first pieces of its delay line, and then the rest of the line, empty and
+lost, out through plain wall to the edge of the board (outside the window the pawn that would push
+into it becomes a bishop). Segments separated by '/' make the leg turn: the next segment runs on
+from the last square of the one before, its last delay piece or (D = 0) an empty corner where the
+queen stops. With the other queen gone, the clock queen is safe on the clock square and on each
+delay piece and corner, also from the other queen on its exit or on a stop of its route; the other
+side's walls stay still; and the clock queen can go on to the next piece or corner, go back to one
+it has passed, to the clock square or home, or move only where it is lost. --window takes several
+rectangles separated by ';'.
     python3 scripts/design/merged_controller.py h c G H ...   (separate clock squares)
     e.g.  python3 scripts/design/merged_controller.py 1,-3 0,-1 2,-3 --channels --margin 3
 """
@@ -71,7 +82,7 @@ def parse(s):
 # A layout is given relative to the flip pawn's square p0 = (0,0), as listed by
 # controller_layouts.py: Q's home h, C's home c and the clock square E. The exits are on the file
 # beside the pawn: eT = (dx,1), eF = (dx,2) with dx = +1 or -1, taken from h's side.
-args = [a for i, a in enumerate(sys.argv[1:], 1) if not a.startswith('--') and sys.argv[i - 1] not in ('--margin', '--fix', '--size', '--runs', '--vdir', '--ndir', '--part', '--partopen', '--base', '--window', '--vturn', '--p0', '--cfile')]
+args = [a for i, a in enumerate(sys.argv[1:], 1) if not a.startswith('--') and sys.argv[i - 1] not in ('--margin', '--fix', '--size', '--runs', '--vdir', '--ndir', '--part', '--partopen', '--base', '--window', '--vturn', '--p0', '--cfile', '--bclock', '--wclock')]
 RELAXED = '--relaxed' in sys.argv
 CAPTURES = '--captures' in sys.argv
 CLEAN = '--clean' in sys.argv
@@ -152,8 +163,59 @@ if '--margin' in sys.argv:  # or only the core's bounding box plus a margin
 free = [(x, y) for x in range(x0, x0 + w) for y in range(y0, y0 + hgt) if (x, y) not in core]
 in_window = lambda q: x0 <= q[0] < x0 + w and y0 <= q[1] < y0 + hgt
 if '--window' in sys.argv:
-    wx0, wy0, wx1, wy1 = (int(t) for t in sys.argv[sys.argv.index('--window') + 1].split(','))
-    free = [s_ for s_ in free if wx0 <= s_[0] <= wx1 and wy0 <= s_[1] <= wy1]
+    # one rectangle x0,y0,x1,y1, or several separated by ';'
+    rects = [tuple(int(t) for t in r_.split(',')) for r_ in sys.argv[sys.argv.index('--window') + 1].split(';')]
+    free = [s_ for s_ in free if any(a <= s_[0] <= b and c_ <= s_[1] <= d for a, c_, b, d in rects)]
+CLOCKS = {}
+for opt, side in (('--bclock', 'b'), ('--wclock', 'w')):
+    if opt in sys.argv:
+        # (--bclock / --wclock d:K:D[/d:K:D...]) a clock's leg from the clock square, in segments.
+        # Each runs on from the end of the one before in direction d: K squares the clock queen
+        # slides past (empty, and lost for it), then D pieces of the other side that it eats one by
+        # one (the first pieces of its delay line). Where a segment ends and the next one starts,
+        # the leg turns, on the segment's last square: its last delay piece, or (D = 0) an empty
+        # corner where the queen stops. The last segment runs on, empty and lost, out through
+        # plain wall to the edge of the board.
+        segs = [s_.split(':') for s_ in sys.argv[sys.argv.index(opt) + 1].split('/')]
+        start = H if side == 'b' else G
+        pos, passes, stations, rest = start, [], [], []
+        for j, (d_, k_, n_) in enumerate(segs):
+            d_, K_, D_ = parse(d_), int(k_), int(n_)
+            line, t_ = [], (pos[0] + d_[0], pos[1] + d_[1])
+            while 0 <= t_[0] < N and 0 <= t_[1] < N:
+                line.append(t_)
+                t_ = (t_[0] + d_[0], t_[1] + d_[1])
+            if j == len(segs) - 1:
+                passes += line[:K_]
+                stations += [(q, 'del') for q in line[K_:K_ + D_]]
+                rest = line[K_ + D_:]
+            else:
+                assert K_ + D_ >= 1, 'a segment that turns needs a square to turn on'
+                if D_:
+                    passes += line[:K_]
+                    stations += [(q, 'del') for q in line[K_:K_ + D_]]
+                else:
+                    passes += line[:K_ - 1]
+                    stations.append((line[K_ - 1], 'corner'))
+                pos = line[K_ + D_ - 1]
+        CLOCKS[side] = {'start': start, 'pass': passes, 'stations': stations, 'rest': rest,
+                        'dels': [q for q, k_ in stations if k_ == 'del'],
+                        'corners': [q for q, k_ in stations if k_ == 'corner']}
+fset = set(free)
+for side, L in CLOCKS.items():
+    for q in L['pass'] + L['corners'] + L['rest']:
+        if q not in core and q not in fset:
+            bg[q] = '.'
+    for q in L['dels']:
+        if q not in fset:
+            bg[q] = 'P' if side == 'b' else 'p'
+    # outside the window the rest runs through plain wall: a pawn that would push into it becomes a
+    # bishop (under a black queen's line in White's wall, over a white queen's line in Black's)
+    pawn, step = ('P', -1) if side == 'b' else ('p', 1)
+    for q in L['rest']:
+        u = (q[0], q[1] + step)
+        if u not in fset and u not in core and u not in L['rest'] and bg.get(u) == pawn:
+            bg[u] = 'B' if side == 'b' else 'b'
 Gd = Gadget(N, bg, free, alpha='.PpNnBbRr' if N < 16 else '.PpBbRr')
 S = Gd.solver
 region = [(x, y) for x in range(x0 - 2, x0 + w + 2) for y in range(y0 - 2, y0 + hgt + 2)
@@ -194,11 +256,17 @@ def with_(state, **moves):
     return o
 
 
+_GROUPS_CACHE = {}
+
+
 def groups(over, side):
-    g = {}
-    for f, t, cond in Gd.moves(over, side, region):
-        g.setdefault((f, t), []).append(cond)
-    return {k: Or(v) for k, v in g.items()}
+    key_ = (side, frozenset(over.items()))
+    if key_ not in _GROUPS_CACHE:
+        g = {}
+        for f, t, cond in Gd.moves(over, side, region):
+            g.setdefault((f, t), []).append(cond)
+        _GROUPS_CACHE[key_] = {k: Or(v) for k, v in g.items()}
+    return _GROUPS_CACHE[key_]
 
 
 GROUPS, GROUP = {}, ['setup']
@@ -607,10 +675,84 @@ if '--runs' in sys.argv:
     GROUP[0] = 'runs: the clocks leave E'
     for st in (UNSET, SET):
         sf = eF if st is UNSET else eT
-        pick('W' + ('u' if st is UNSET else 's'), runs(G, DOWN), lambda t, st=st, sf=sf: And(
-            Not(can_capture(with_(st, q=None, c=t), 'b', t)), Not(can_capture(with_(st, q=sf, c=t), 'b', t))))
-        pick('B' + ('u' if st is UNSET else 's'), runs(H, UP), lambda t, st=st: And(
-            Not(can_capture(with_(st, c=None, q=t), 'w', t))))
+        if 'w' not in CLOCKS:
+            pick('W' + ('u' if st is UNSET else 's'), runs(G, DOWN), lambda t, st=st, sf=sf: And(
+                Not(can_capture(with_(st, q=None, c=t), 'b', t)), Not(can_capture(with_(st, q=sf, c=t), 'b', t))))
+        if 'b' not in CLOCKS:
+            pick('B' + ('u' if st is UNSET else 's'), runs(H, UP), lambda t, st=st: And(
+                Not(can_capture(with_(st, c=None, q=t), 'w', t))))
+
+for side, L in CLOCKS.items():
+    # The clock legs (--bclock, --wclock). Once the other queen has gone, the clock queen leaves
+    # its clock square along the leg: it slides past the empty squares, eats the delay pieces one
+    # by one, stops on the empty corners, and slides on into the rest of the line. On the clock
+    # square and on each station (a delay piece or a corner) it is safe, also from the other queen
+    # standing on one of the stops of its own route; the other side's walls stay still (relaxed:
+    # but for quiet moves into squares the queens have left); and the clock queen goes on to the
+    # next station, or back to one it has passed, the clock square or home, or moves where it is
+    # lost (a capture must be taken back at once).
+    me, other = side, ('w' if side == 'b' else 'b')
+    qch = 'q' if side == 'b' else 'Q'
+    start, stations = L['start'], L['stations']
+    name = "Black's clock" if side == 'b' else "White's clock"
+    ohome = c if side == 'b' else h
+    GROUP[0] = f'{name}: the leg'
+    for q in L['pass'] + L['corners'] + L['rest']:
+        if q in fset:
+            add(Gd.empty(q, {}))
+    for q in L['dels']:
+        if q in fset:
+            add(Gd.is_(Gd.content(q, {}), WHITE if side == 'b' else BLACK))
+    for st in (UNSET, SET):
+        stn = 'unset' if st is UNSET else 'set'
+        # where the other queen may stand once it has left: its exit and the stops of its routes
+        if side == 'b':
+            watchers = ([p0] + ([CSTOP] if CSTOP else [])) if st is SET else []
+        else:
+            watchers = [eF] if st is UNSET else [eT]
+            if OPENLEGS:
+                watchers += [NSTOP] if st is UNSET else [VSTOP] + ([VCORNER] if VCORNER else [])
+
+        def place(qsq, eaten, wsq=None, st=st):
+            if side == 'b':
+                o = with_(st, c=wsq, q=qsq)
+            else:
+                o = with_(st, q=wsq, c=qsq)
+            for s_ in eaten:
+                o[s_] = '.'
+            return o
+        for i in range(-1, len(stations)):
+            qsq = start if i < 0 else stations[i][0]
+            passed = stations[:max(i, 0)]
+            eaten = [q for q, k_ in passed if k_ == 'del']
+            o = place(qsq, eaten)
+            vacated = {h, c} | set(eaten) | ({start} if i >= 0 else set())
+            nxt, nkind = stations[i + 1] if i + 1 < len(stations) else (None, None)
+            ok = {q for q, _ in passed} | {start, h if side == 'b' else c}
+            GROUP[0] = f'{name}, {stn}: the queen on {qsq} is safe'
+            add(Not(can_capture(o, other, qsq)))
+            for wsq in watchers:
+                add(Not(can_capture(place(qsq, eaten, wsq), other, qsq)), f'watched from {wsq}')
+            GROUP[0] = f'{name}, {stn}: the queen on {qsq}, the other side still'
+            quiet_only(o, other, {p0} if (other == 'w' and st is UNSET) else set(), vacated)
+            GROUP[0] = f'{name}, {stn}: the queen on {qsq} runs on or is lost'
+            # (unset, White's flip pawn may still push)
+            quiet_only(o, me, {qsq} | ({p0} if (me == 'w' and st is UNSET) else set()), vacated,
+                       exempt={nxt} if nkind == 'del' else (), lose_ok={qsq: qch})
+            if nxt:
+                can(o, me, qsq, nxt)
+            # a quiet move off the leg loses the queen, unless it goes to the other queen's home or
+            # to a square the other queen guards from home: a square that only the other queen's
+            # leaving has made safe, inside the controller (a released queen's extra moves)
+            guarded_ = groups(st, other)
+            for (f, t), e in groups(o, me).items():
+                # (rest squares outside the window stand for the line's run on through plain wall,
+                # where it is lost by construction; at the board's edge it is not)
+                if f == qsq and t not in ok and t != nxt and t != ohome and not (t in L['rest'] and t not in fset):
+                    after = dict(o)
+                    after[qsq], after[t] = '.', qch
+                    freed = guarded_.get((ohome, t), False)
+                    add(Implies(And(e, Gd.mk(Gd.empty(t, o))), Or(can_capture(after, other, t), freed)), f'{qsq}-{t}')
 
 from z3 import Bool as _Bool
 if FINE:
