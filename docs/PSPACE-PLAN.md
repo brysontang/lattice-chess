@@ -10,6 +10,7 @@ Machine-checked already:
 |---|---|
 | QBF → short $G_3$ games (Theorem D, step 1) | `lean/LatticeChess/G3.lean` |
 | Ruling out "set a variable both ways" keeps the value; every term then has three literals or more | `lean/LatticeChess/G3Pairs.lean` |
+| Clause terms with White's falsifiers negative keep the value; every term then needs at most two set variables | `lean/LatticeChess/G3Neg.lean` |
 | Fifty-move padding (Theorem D, step 4) | `lean/LatticeChess/ForcedWins.lean` |
 | Walls are stuck, at every size | `Walls.lean`, `RaceFamily.lean` |
 | Queen races of every length (timing) | `RaceFamily.lean` |
@@ -411,7 +412,7 @@ So the board holds six controllers: White's for a₀, b₀ and z, Black's for c�
 
    In `encode` the set-state literals are exactly the positive ones, since both formulas carry negative literals by eF. Most terms have one. The terms for setting a variable both ways have two, plus the constant. The clause terms have the end marker and one positive falsifier per literal. Three changes bring every term down to two:
    - **The constant is unset.** Its controller's pawn cannot push, and its queen leaves by eF (for B-LOSE, by the mirror image);
-   - **A clause term names White's falsifiers negatively:** ¬a_i for b_i and ¬b_i for a_i. With the end marker set, a position where the two differ has some x_i unset or set both ways. That already makes W-LOSE true through the fixed terms: the last unset x_i is caught by the end term or by the next variable's term. So W-LOSE is the same function, and the game is the same;
+   - **A clause term names White's falsifiers negatively:** ¬a_i for b_i and ¬b_i for a_i. With the end marker set, a position where the two differ has some x_i unset or set both ways. That already makes W-LOSE true through the fixed terms: the last unset x_i is caught by the end term or by the next variable's term. So W-LOSE is the same function, and the game is the same. [`G3Neg.lean`](../lean/LatticeChess/G3Neg.lean) proves it (`holds_wLoseN`), with every game value carried over (`encodeN_correct`, `encodeNS_correct`), and that every term then needs at most two set variables once each clause has at most one literal of Black's variables (`encodeN_set_le_two`);
    - **Each clause has at most one literal of Black's variables.** Black's falsifiers must stay positive, since Black's own C has no unset exit. A standard rewrite gives this:
      - an existential copy y'_j is chosen right after y_j;
      - two clauses say y'_j ↔ y_j;

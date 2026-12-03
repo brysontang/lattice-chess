@@ -64,6 +64,7 @@ npm run crosscheck
 │   │   ├── Moves.lean        # General facts about moves, attacks and check
 │   │   ├── G3.lean           # QBF -> short G3 game, proved (PSPACE-hardness, step 1)
 │   │   ├── G3Pairs.lean      # The same game without the moves that set a variable both ways
+│   │   ├── G3Neg.lean        # The same game with White's falsifiers negative: two set variables a term
 │   │   ├── ForcedWins.lean   # Forced wins with and without the fifty-move rule
 │   │   ├── Gadgets.lean      # Kernel-checked hardness gadgets: queen races
 │   │   ├── Switch.lean       # Kernel-checked one-way switch
