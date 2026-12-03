@@ -178,6 +178,7 @@ class Gadget:
 
     def solve(self):
         r = self.solver.check()
+        self.status = r
         if r != sat:
             return None
         m = self.solver.model()

@@ -202,7 +202,11 @@ for opt, side in (('--bclock', 'b'), ('--wclock', 'w')):
                     passes += line[:K_ - 1]
                     stations.append((line[K_ - 1], 'corner'))
                 pos = line[K_ + D_ - 1]
-        CLOCKS[side] = {'start': start, 'pass': passes, 'stations': stations, 'rest': rest,
+        # (the rest stops at the edge of the area a window can cover, two ranks from the top and
+        # bottom of the board; past that the clock queen just runs on)
+        cut = next((k for k, q in enumerate(rest) if not in_window(q)), len(rest))
+        CLOCKS[side] = {'start': start, 'pass': passes, 'stations': stations, 'rest': rest[:cut],
+                        'beyond': rest[cut:],
                         'dels': [q for q, k_ in stations if k_ == 'del'],
                         'corners': [q for q, k_ in stations if k_ == 'corner']}
 # (--bgap / --wgap) squares whose pieces the clock queen may take for free, in order
@@ -613,16 +617,16 @@ if '--runs' in sys.argv:
             route = set(OPENLEGS['v'][1]) | set(between(eT, VSTOP)) | {VSTOP, eT} | set(back)
             for cpos in (c, G):
                 o = with_(SET, q=VCORNER, c=cpos)
-                add(Not(can_capture(o, 'w', VCORNER)))
+                add(Not(can_capture(o, 'w', VCORNER)), f'C on {cpos}, the corner safe')
                 for (f, t), e in groups(o, 'w').items():
                     if f != cpos:
-                        add(Not(e))
+                        add(Not(e), f'C on {cpos}, White {f}-{t}')
                 for (f, t), e in groups(o, 'b').items():
                     if f != VCORNER:
-                        add(Not(e))
+                        add(Not(e), f'C on {cpos}, Black {f}-{t}')
                     elif t not in route:
                         after = with_(SET, q=t, c=cpos)
-                        add(Implies(e, can_capture(after, 'w', t)))
+                        add(Implies(e, can_capture(after, 'w', t)), f'C on {cpos}, Q-{t} lost')
             if '--vgate' in sys.argv:
                 # (--vgate) the corner is a gate against a white queen that follows Q up its channel
                 # (docs/PSPACE-PLAN.md, "Backlash, measured"): once Q has gone, a white queen on the
@@ -697,8 +701,10 @@ if '--runs' in sys.argv:
                 Not(can_capture(with_(st, c=None, q=t), 'w', t))))
 
 def far_rest(L, t):
-    """A square of the leg's run-on with no free square next to it: plain wall decides it."""
-    return t in L['rest'] and t not in fset and not any((t[0] + a, t[1] + b) in fset for a in (-1, 0, 1) for b in (-1, 0, 1))
+    """A square of the leg's run-on with no free square next to it: plain wall decides it; or one
+    past the area a window can cover, where the clock queen just runs on."""
+    return t in L['beyond'] or (
+        t in L['rest'] and t not in fset and not any((t[0] + a, t[1] + b) in fset for a in (-1, 0, 1) for b in (-1, 0, 1)))
 
 
 for side, L in CLOCKS.items():
@@ -771,8 +777,8 @@ for side, L in CLOCKS.items():
             gap = gaps[:k]
             for i in range(-1, len(stations)):
                 reached = [q for q, _ in stations[:i + 1]]
-                eaten = [q for q, k_ in stations[:i + 1] if k_ == 'del'] + list(gap)
-                for qsq in [start] + reached + list(gap):
+                eaten = list(dict.fromkeys([q for q, k_ in stations[:i + 1] if k_ == 'del'] + list(gap)))
+                for qsq in dict.fromkeys([start] + reached + list(gap)):
                     todo.append(dict(qsq=qsq, i=i, gap=gap, front=qsq == (stations[i][0] if i >= 0 else start),
                                      gone=[q for q in eaten if q != qsq] + ([start] if qsq != start else []),
                                      extra={}, guard=[], tag='', depth=0))
@@ -809,7 +815,8 @@ for side, L in CLOCKS.items():
             GROUP[0] = f'{name}, {stn}: the queen on {qsq} runs on or is lost{tg}'
             # (unset, White's flip pawn may still push; the queen may take a piece on the gap, or one
             # that has pushed in)
-            ex = ({nxt} if nkind == 'del' else set()) | set(gaps) | {d for d, v in extra.items() if v != '.'}
+            ex = ({nxt} if nkind == 'del' else set()) | set(gaps) | {d for d, v in extra.items() if v != '.'} \
+                | set(L['beyond'])
             quiet_only(o, me, {qsq} | ({p0} if (me == 'w' and st is UNSET) else set()), vacated,
                        exempt=ex, lose_ok={qsq: qch}, pawns_only=True)
             for (f, t), e in groups(o, me).items():
@@ -863,7 +870,7 @@ for name, cs in GROUPS.items():
         S.add(cs)
 sol = Gd.solve()
 if sol is None:
-    print('unsat')
+    print('unsat' if str(Gd.status) == 'unsat' else f'unknown ({S.reason_unknown()})')
     if '--core' in sys.argv or FINE:
         print('conflicting requirements:')
         for x in sorted(str(x) for x in S.unsat_core()):
