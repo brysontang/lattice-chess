@@ -14,6 +14,7 @@ import { checkSize as checkSnakeSize, checkSearch as checkSnakeSearch, startRows
 import { check as checkWalk } from '../scripts/gadgets/walk.mjs';
 import { check as checkController, checkController as checkMergedController, checkControllerGlobal, checkControllerParted, checkControllerCFile, checkControllerV, checkConstant, CONSTANT_ROWS, CONTROLLER_CFILE_ROWS, CONTROLLER_CFILE_LEG, CONTROLLER_PARTED_LAYOUT, CONTROLLER_ROWS, mirror, legal }
   from '../scripts/gadgets/controller.mjs';
+import { check as checkClockBoard } from '../scripts/gadgets/clock.mjs';
 import { reach, blocking, cOnEntry, chaseEntry } from '../scripts/gadgets/backlash.mjs';
 import { attackWins, checkTermRace, cases as termRaceCases } from '../scripts/gadgets/termrace.mjs';
 import { check as checkSegments } from '../scripts/gadgets/segment.mjs';
@@ -392,6 +393,17 @@ test('PSPACE plan: the v channel turns up a file at a corner, which keeps C out'
   assert.deepEqual(errs.answerable, ['17,17', '18,18', '7,6', '7,5']);
   assert.deepEqual(errs.back, ['8,8', '9,9', '10,10', '11,11']);
   assert.deepEqual(errs.reached, ['15,15', '16,16']);
+});
+
+test('PSPACE plan: the clocks leave E on legs of the checkerboard\'s kind', () => {
+  // clock.mjs, CONTROLLER_CLOCK_ROWS: every position of each clock's progress, with the other
+  // side's pushes into emptied squares, holds; so do the controller's scenarios with the legs in
+  // place of the clocks' first stops (docs/PSPACE-PLAN.md, "Clocks")
+  const errs = checkClockBoard({ quiet: true });
+  assert.deepEqual([...errs], []);
+  assert.deepEqual(errs.positions, { b: 4, w: 8 });
+  assert.deepEqual(errs.answerable.b, ['12,7', '13,9', '15,9', '16,11', '17,12', '18,13', '19,14', '21,16']);
+  assert.deepEqual(errs.answerable.w, ['14,7', '13,5', '15,5']);
 });
 
 test('PSPACE plan: blocking — a queen on its exit shuts the other in, and one that stepped out first keeps it off', () => {

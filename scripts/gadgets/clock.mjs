@@ -234,3 +234,56 @@ export function checkClocks({ rows, legs, quiet = false }) {
   }
   return r;
 }
+
+/**
+ * `CONTROLLER_V_ROWS` with both clocks' legs, 30 x 30 (`merged_controller.py --bclock 1,1:0:1
+ * --bgap 13,10 --wclock 0,-1:0:1/1,-1:0:1 --pushes 1`). Black's queen takes the gap's pawn on
+ * (14,9) and runs on up x - y = 5; White's takes (13,7) and (14,6) and runs on down x + y = 20.
+ * Both legs are diagonals of the checkerboard's kind, like the v channel: under Black's leg black
+ * pawns, beside them White's pawns that take on it, then a seam of bishops (z3 was given the v
+ * channel's band to start from), and the mirror image over White's. A leg of the solid kind, white
+ * bishops under it as in `DELAY_UP`, cannot leave E (docs/PSPACE-PLAN.md, "Clocks").
+ */
+export const CONTROLLER_CLOCK_ROWS = [
+  'KPPPPPPPPPPPPPPPPPPPPPPPPPPPPP',
+  'PPPPPPPPPPPPPPPPPPPPPPPPPPPPPP',
+  'PPPPPPPPPPPPP.PPPPP.PPPPPPPPPP',
+  'PPPPPPPPPPPPP.P.BPP.PRRRRPPPPP',
+  'PPPPPPPPPPPPP.PBPRP.PPPPPPPPPP',
+  'PPPPPPPPPPPPP.PPPPP.PPPPPPPPP.',
+  'PPPPPPPPPPPPP.PPPPP.PPPPPPPP.p',
+  'PPPPPPPPPPPPP.PPPPP.PPPPPPP.pP',
+  'PPPPPPPPPPPPP.P.PPP.PRRBP..pP.',
+  'PPPPPPPPPPPPP.PBPPp.PRRPP.pPpB',
+  'PPPPPPPPPPPPP.PRPpP.PPPP.pP.P.',
+  'PPPBP.PRPPBPP.PBpP.p.PP.pPpBPB',
+  'PPPRPBpPRBRBP.P.P.pPpP.pP.P.PP',
+  'PPPBP.B.BRRRP.P..pP.P.pPpBPBPP',
+  'PPPBRBPBRRPPP...pPp..pP.P.PPPP',
+  'PPPPPRPRRRRPP...PpP.pPpBPBPPPP',
+  'PPPRBBRPBRRP..p.pP.pP.P.PPPPPP',
+  'PPPPBRBPPRP..pPpP.pPpBPBRPPPPP',
+  'pppPPPRBPPPP.p.P.pPbPpBpPppppp',
+  'ppp.PRBPRP.Q.Pp.pPbPpPbPpppppp',
+  'ppp.PPBPP.p...P.PpBbPbrprppppp',
+  'ppp.PRPP.prpq.Pp.PbBp.pppppppp',
+  'ppp.PRP.pprp.p.P.pBpPbpppppppp',
+  'ppp.PRP.pbpppPpPpPpPprpppppppp',
+  'ppppPRP.p.prp.p.PpP.pppppppppp',
+  'ppprpPP.pppppbPp.Pp.pppppppppp',
+  'ppppppp.prbbrrbpp.Pppppppppppp',
+  'ppprpbp.ppbbbrprp..ppppppppppp',
+  'pppppppppppppppppppppppppppppp',
+  'kppppppppppppppppppppppppppppp',
+];
+
+/** The legs of `CONTROLLER_CLOCK_ROWS`, for `checkClocks`: Black's queen may also take the pawn on (13,10) for free. */
+export const CONTROLLER_CLOCK_LEGS = { b: { spec: '1,1:0:1', gaps: ['13,10'] }, w: { spec: '0,-1:0:1/1,-1:0:1' } };
+
+export function check({ quiet = false } = {}) {
+  return checkClocks({ rows: CONTROLLER_CLOCK_ROWS, legs: CONTROLLER_CLOCK_LEGS, quiet });
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  if (check().length) process.exitCode = 1;
+}

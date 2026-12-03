@@ -17,7 +17,11 @@ Requirements:
   free square s in the middle band (next to D_2..D_{k-1}) holds what s + dir holds.
 
     python3 scripts/design/delay.py [--dir 1,1] [--k 4] [--size 19] [--margin 2] [--period]
-        [--core | --finecore]
+        [--checker] [--spacing 1] [--core | --finecore]
+
+--checker puts the checkerboard below the corridor instead of White's wall, as under the
+controller's v channel (a corridor up and to the right only). --spacing s puts a delay piece on
+every s-th square only; a queen slides past the squares between, which are lost.
 """
 import os
 import sys
@@ -43,20 +47,34 @@ for t in range(-N, N):
     s = (c[0] + t * D[0], c[1] + t * D[1])
     if 1 <= s[0] <= N - 2 and SEAM + 2 <= s[1] <= N - 3:
         line.append(s)
-mid = len(line) // 2 - K // 2
-DEL = line[mid:mid + K]
-before, after = line[:mid], line[mid + K:]
+SP = int(opt('--spacing', '1'))
+mid = len(line) // 2 - (SP * (K - 1) + 1) // 2
+DEL = line[mid:mid + SP * (K - 1) + 1:SP]
+before, after = line[:mid], line[mid + SP * (K - 1) + 1:]
+# (--spacing s) a delay piece on every s-th square, the squares between them lost
+between = [q for q in line[mid:mid + SP * (K - 1) + 1] if q not in DEL]
 corr = set(line)
 bg = {(x, y): ('P' if y >= SEAM else 'p') for y in range(N) for x in range(N)}
 bg[(0, N - 1)] = 'K'
 bg[(0, 0)] = 'k'
 for s in corr:
     bg[s] = '.'
+CHECKER = '--checker' in sys.argv
+if CHECKER:
+    # (--checker) the corridor of the checkerboard's kind, like the controller's v channel and the
+    # region's diagonals: below and to the right of it the checkerboard, black pawns under its
+    # squares and white pawns that take on them, down to Black's wall
+    assert D == (1, 1), '--checker is for a corridor up and to the right'
+    c0 = c[0] - c[1]
+    for (x, y) in list(bg):
+        k = x - y - c0
+        if k > 0 and y >= SEAM:
+            bg[(x, y)] = 'p' if k % 2 else 'P'
 for s in corr:
     u = (s[0], s[1] - 1)
     if u not in corr and bg.get(u) == 'P':
         bg[u] = 'B'
-core = DEL + before[-2:] + after[:2]
+core = DEL + between + before[-2:] + after[:2]
 free = sorted({(x, y) for (cx, cy) in core for x in range(cx - M, cx + M + 1) for y in range(cy - M, cy + M + 1)
                if 1 <= x <= N - 2 and SEAM + 1 <= y <= N - 3 and (x, y) not in corr} | set(DEL))
 Gd = Gadget(N, bg, free, alpha='.PpBbRr')
@@ -66,7 +84,7 @@ for s in DEL:
 if '--period' in sys.argv:
     band = {(x, y) for (cx, cy) in DEL[1:-1] for x in range(cx - M, cx + M + 1) for y in range(cy - M, cy + M + 1)}
     for s in free:
-        t = (s[0] + D[0], s[1] + D[1])
+        t = (s[0] + SP * D[0], s[1] + SP * D[1])
         if s in band and t in band and t in Gd.var:
             S.add(Gd.var[s] == Gd.var[t])
 region = [(x, y) for x in range(N) for y in range(N)]
@@ -105,6 +123,9 @@ eaten = {}
 for s in before[-M - 2:]:
     add(f'before {s} lost', Gd.clean_capture({s: 'q'}, 'w', s))
 for i, s in enumerate(DEL):
+    for b in between:
+        if line.index(DEL[i - 1]) < line.index(b) < line.index(s) if i else False:
+            add(f'{b} lost', Gd.clean_capture({**eaten, b: 'q'}, 'w', b))
     over = {**eaten, s: 'q'}
     add(f'D{i + 1}: queen safe', Not(Gd.attacks(over, 'w', s)))
     frozen(f'D{i + 1}: White frozen', over, 'w')

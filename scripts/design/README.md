@@ -28,7 +28,9 @@ and need Python 3 with `pip install z3-solver`. The JS engine and `npm test` do 
   by a line of white pieces, for any directions of the corridor, its exit and the line
   (`scripts/gadgets/altar.mjs`).
 - `delay.py`: the walls of a delay line, white pieces on a corridor that a queen eats one by one,
-  optionally repeating so that it can be made any length.
+  optionally repeating so that it can be made any length. `--checker` puts the checkerboard's band
+  under the corridor instead of solid wall (as under the controller's v channel), and `--spacing s`
+  puts a delay piece on every s-th square only.
 - `mate.py`: the coup-de-grace channel, which ends at White's king; a queen that reaches one of its
   junctions mates (`scripts/gadgets/mate.mjs`). The model has no king moves, so this script
   writes them out. `--junction` takes several distances, one junction per clause's exit on the

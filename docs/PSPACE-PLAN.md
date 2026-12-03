@@ -456,6 +456,23 @@ So the board holds seven controllers: White's for a₀, b₀ and z, Black's for 
    - every other move of the queen loses it, goes back to a square it has stood on (also taking a pawn the other side pushed there) or home, takes a piece of the gap, or goes to a square the other queen guarded from home.
 
    The leg's run-on is plain wall, where a queen that stops is lost. Squares beyond the area a window can cover are left to it.
+
+   **Which legs can leave E.** Black's first legs had solid walls, white bishops under the diagonal as in `DELAY_UP`. z3 found none: up x − y = 5 or 6, or zigzagging past (13,10). The reason is general. Under every empty square of a diagonal corridor in White's wall stands a piece that keeps the pawn below from pushing in, on the next diagonal down. Two neighbours on that diagonal see each other, so along a leg those pieces are either all white bishops (the solid kind) or black pawns and empty squares (the checkerboard's kind, as under the v channel): a white bishop next to a black pawn could take it, and one next to an empty square could step into it. A chain of white bishops must end on a white piece that never moves. But going down the chain from the leg's first empty square past its delay pieces, every square lies under a delay piece or under E:
+   - a pawn there pushes up once the piece above it has been eaten, and the bishop above can then step into its square and back, waiting as long as it likes;
+   - a rook moves up;
+   - a bishop passes the problem one square down;
+   - under E, on (13,7), a pawn or a rook moves into E once the queen has left, and a bishop attacks Black's queen at home on (12,8).
+
+   So Black's leg must be of the checkerboard's kind, and its band needs room. Counting k = x − y − 5 from the leg, the v channel's band is black pawns on k = 1, White's pawns on k = 2 (they take on the leg, so it is lost), black pawns on the even squares of k = 3, and bishops and white pawns on k = 4 to 6 (`CONTROLLER_V_ROWS`; frozen by hand). With windows that cut the band, every search was unsat. With the band already in the board around the leg, z3 finds walls in place. White's leg is of the mirror kind already: white pawns over it, black pawns beside them.
+
+   **The legs found.** [`clock.mjs`](../scripts/gadgets/clock.mjs) holds them, `CONTROLLER_CLOCK_ROWS` on 30 × 30 (`merged_controller.py --bclock 1,1:0:1 --bgap 13,10 --wclock 0,-1:0:1/1,-1:0:1 --pushes 1`):
+   - Black's queen takes the pawn on (14,9) and runs on up x − y = 5;
+   - White's takes the pawns on (13,7) and (14,6) and runs on down x + y = 20;
+   - the white pawn on (13,10), which Black's queen sees up the file from E, is now the gap: z3 may put anything there, and taking it costs Black a tempo.
+
+   The engine follows every position of each clock's progress with all of the other side's pushes (Black's 4, White's 8), and finds the controller's scenarios intact (`checkClocks`, in `npm test`). A third piece on Black's leg is unsat: on (16,11), C on p0 would see it along the rank.
+
+   **Longer delay lines.** A clock needs about kt + 3 moves, so its leg needs more delay pieces than a window around the controller can hold: a delay line that repeats, of the checkerboard's kind. `delay.py --checker` finds none (unsat with 2 to 5 pieces, spacing 1 to 3). On a delay square the queen must be safe, so the white pawn of k = 2 beside it, which takes on the leg everywhere else, has to go, and under the strict rule that White has no move at all once the queen has eaten, nothing can stand in for it. The clocks' rule is weaker: White may push pawns into the squares the queen has emptied, and those positions are followed. The next search uses it.
 5. **White's side.** The mirror image (`mirror`), with the white region below the controllers and the black king at the bottom.
 
 The engine cannot solve a board this size, but it can check every part in place: walls frozen, corridors lost or stops, each controller's scenarios, each route's length, each altar's fight, and the intended play line from the first move to mate.
