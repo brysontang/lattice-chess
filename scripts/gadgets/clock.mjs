@@ -36,29 +36,36 @@ function via(a, b, sqs) {
  * one before in direction d: K squares the queen slides past, then D delay pieces. A segment that
  * is followed by another ends on the square where the leg turns: its last delay piece, or (D = 0)
  * an empty corner. The last segment runs on to the board's edge (`rest`). Stations are the
- * squares where the queen stops, in order: [square, 'del' | 'corner'].
+ * squares where the queen stops, in order: [square, 'del' | 'corner' | 'stop']. A fourth field
+ * 's' ('d:K:D:s') makes the last square slid past an optional stop: the queen may wait there, or
+ * slide past it onto the first delay piece; with D = 0 the segment then ends on that stop and the
+ * leg goes on in the same direction instead of turning.
  */
 export function clockLeg(L, N, spec) {
   const segs = typeof spec === 'string'
-    ? spec.split('/').map(t => { const [d, k, n] = t.split(':'); return [sqOf(d), +k, +n]; })
+    ? spec.split('/').map(t => { const [d, k, n, f] = t.split(':'); return [sqOf(d), +k, +n, f === 's']; })
     : spec;
   const pass = [], stations = [];
   let rest = [], pos = L.E;
-  segs.forEach(([d, K, D], j) => {
+  segs.forEach(([d, K, D, stop], j) => {
     const line = [];
     for (let [x, y] = [pos[0] + d[0], pos[1] + d[1]]; x >= 0 && y >= 0 && x < N && y < N; x += d[0], y += d[1]) line.push(key([x, y]));
+    // the squares slid past, the last of them an optional stop with 's'
+    const slide = (sqs) => {
+      if (stop && sqs.length) { pass.push(...sqs.slice(0, -1)); stations.push([sqs[sqs.length - 1], 'stop']); } else pass.push(...sqs);
+    };
     if (j === segs.length - 1) {
-      pass.push(...line.slice(0, K));
+      slide(line.slice(0, K));
       stations.push(...line.slice(K, K + D).map(q => [q, 'del']));
       rest = line.slice(K + D);
     } else {
       if (K + D < 1) throw new Error('a segment that turns needs a square to turn on');
       if (D) {
-        pass.push(...line.slice(0, K));
+        slide(line.slice(0, K));
         stations.push(...line.slice(K, K + D).map(q => [q, 'del']));
       } else {
         pass.push(...line.slice(0, K - 1));
-        stations.push([line[K - 1], 'corner']);
+        stations.push([line[K - 1], stop ? 'stop' : 'corner']);
       }
       pos = sqOf(line[K + D - 1]);
     }
@@ -169,15 +176,27 @@ export function exploreClock(rows, L, side, leg, { watchers = {}, gaps = [], upT
         if (bad) note(`${tag}: ${bad}`);
       }
       if (!qsq) continue;
-      // on: to the next station, or (from the last) on down the rest of its line
-      const [onto, kind] = i < n ? leg.stations[i] : [leg.rest[0], 'run'];
+      // on: to the next station, or (from the last) on down the rest of its line; an optional
+      // stop may be slid past, onto the station after it
+      let j = i;
+      while (j < n && leg.stations[j][1] === 'stop') j++;
+      const [onto, kind] = j < n ? leg.stations[j] : [leg.rest[0], 'run'];
       const forward = (m) => m.from === qsq && m.to === onto && m.cap === (kind === 'del');
       const fm = mine.find(forward);
-      if (fm) visit(i < n ? apply(b, fm) : variant(b, { [qsq]: '.' }), i + 1, i < n ? `${qch.toUpperCase()}${fm.cap ? 'x' : '-'}${fm.to}` : 'on');
+      if (fm) visit(j < n ? apply(b, fm) : variant(b, { [qsq]: '.' }), j + 1, j < n ? `${qch.toUpperCase()}${fm.cap ? 'x' : '-'}${fm.to}` : 'on');
       else if (onto) note(`${tag}: cannot go on to ${onto}`);
+      // the optional stops on the way: lost there, or followed as a station
+      const stops = new Map(leg.stations.slice(i, j).map(([q], t) => [q, i + t]));
       const stood = new Set([E, ...leg.stations.slice(0, Math.max(0, i - 1)).map(([q]) => q)]);
       for (const m of mine) {
-        if (m.from !== qsq || (i < n && forward(m))) continue;
+        if (m.from !== qsq || (j < n && forward(m))) continue;
+        if (stops.has(m.to) && !m.cap) {
+          const after = apply(b, m);
+          if (cleanCapture(after, other, m.to)) continue;
+          if (attacked(after, m.to)) { if (!errs.answerable.includes(m.to)) errs.answerable.push(m.to); continue; }
+          visit(after, stops.get(m.to) + 1, `${qch.toUpperCase()}-${m.to}`);
+          continue;
+        }
         // (stopping on the rest of its line is lost but far out, where the line meets plain wall)
         if (m.cap ? (gaps.includes(m.to) || stood.has(m.to)) : (m.to === home || stood.has(m.to) || freed.has(m.to) || far.has(m.to))) continue;
         const after = apply(b, m);
@@ -269,10 +288,10 @@ export const CONTROLLER_CLOCK_ROWS = [
   'ppp.PRPP.prpq.Pp.PbBp.pppppppp',
   'ppp.PRP.pprp.p.P.pBpPbpppppppp',
   'ppp.PRP.pbpppPpPpPpPprpppppppp',
-  'ppppPRP.p.prp.p.PpP.pppppppppp',
-  'ppprpPP.pppppbPp.Pp.pppppppppp',
-  'ppppppp.prbbrrbpp.Pppppppppppp',
-  'ppprpbp.ppbbbrprp..ppppppppppp',
+  'ppppPRP.p.prp.p.PpPbpbpppppppp',
+  'ppprpPP.pppppbPp.Pp.p.pppppppp',
+  'ppppppp.prbbrrbpp.PpPbpbpppppp',
+  'ppprpbp.ppbbbrprpp.Pp.p.pppppp',
   'pppppppppppppppppppppppppppppp',
   'kppppppppppppppppppppppppppppp',
 ];

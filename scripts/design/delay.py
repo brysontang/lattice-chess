@@ -17,7 +17,7 @@ Requirements:
   free square s in the middle band (next to D_2..D_{k-1}) holds what s + dir holds.
 
     python3 scripts/design/delay.py [--dir 1,1] [--k 4] [--size 19] [--margin 2] [--period]
-        [--checker | --vband [--rev]] [--spacing 1] [--ends] [--clock [--pushes 2] [--loose] [--stops]] [--near R]
+        [--checker | --vband [--rev [--revband PpP.BP]]] [--spacing 1] [--ends] [--clock [--pushes 2] [--loose] [--stops]] [--near R]
         [--core | --finecore]
 
 --checker puts the checkerboard below the corridor instead of White's wall (a corridor up and to
@@ -34,7 +34,8 @@ cannot take back), unless it goes back to a square she has stood on.
 
 --rev (with --vband, spacing 1) puts under the line the band the other way round, white pawns under
 the delay squares and black pawns beside them, which the engine finds sound along the middle of a
-line; --ends then has z3 place pieces only around the line's two ends.
+line; --revband gives that band for k = 1..6 (default PpP.BP; .pP.BP leaves the squares under the
+delay squares empty). --ends then has z3 place pieces only around the line's two ends.
 
 --stops lets the corridor squares just before and just after the line be stops instead of lost
 squares (with --clock): a queen may wait there, which only costs Black a tempo.
@@ -106,7 +107,8 @@ if REV:
     # white pawn under each delay square, which pushes into it once the queen has gone on, black
     # pawns beside them, white pawns under those, then empty squares over a row of bishops
     assert VBAND and SP == 1
-    REV_BAND = {1: 'P', 2: 'p', 3: 'P', 4: '.', 5: 'B', 6: 'P'}
+    # (--revband) another band for k = 1..6, e.g. '.pP.BP': nothing under the delay squares
+    REV_BAND = dict(enumerate(opt('--revband', 'PpP.BP'), 1))
     for (x, y) in list(bg):
         k = x - y - c0
         if k in REV_BAND and y >= SEAM and DEL[0][0] - DEL[0][1] == c0 and DEL[0][0] <= -(-(x + y + c0) // 2) <= DEL[-1][0]:
@@ -273,8 +275,12 @@ if CLOCK:
                     after_[qsq], after_[t] = '.', 'q'
                     add(f'{where}{tg}: strays lost' + f' [{t}]' * FINE, g(Implies(And(e, Gd.empty(t, o)), lost(after_, t))))
         if kind == 'stop':
+            # whether the square is a stop is decided where the queen arrives, before any push: a
+            # push that attacks her there does not make it lost (she moves next)
             reqs, SINK[0] = SINK[0], None
-            add(f'{where}{tg}: lost or a stop', g(Or(lost(o, qsq), And(reqs))))
+            arrive = {q: '.' for q, k_ in stations[:j] if k_ == 'del'}
+            arrive[qsq] = 'q'
+            add(f'{where}{tg}: lost or a stop', g(Or(lost(arrive, qsq), And(reqs))))
         if T['depth'] < PUSHES:
             for d in sorted(vacated):
                 u = (d[0], d[1] - 1)

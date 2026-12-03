@@ -98,6 +98,8 @@ npm run crosscheck
 │       ├── qbf-g3.mjs        # The QBF -> short G3 encoding (Theorem D, step 1)
 │       ├── walk.mjs          # The check walk, a fully forced line (an earlier design)
 │       ├── controller.mjs    # Boolean controllers: the chooser and the merged controller
+│       ├── clock.mjs         # The clocks' legs out of the controller
+│       ├── clockroute.mjs    # Each clock's route on: a delay line of any length, a corner, a file
 │       ├── segment.mjs       # Guarded segments: channels, hostile lines, a turn
 │       ├── crossing.mjs      # Channel crossings and whole crossing regions
 │       ├── altar.mjs         # Altars: a clause's queens fight their way past a pawn

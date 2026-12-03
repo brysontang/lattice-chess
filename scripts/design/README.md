@@ -29,8 +29,15 @@ and need Python 3 with `pip install z3-solver`. The JS engine and `npm test` do 
   (`scripts/gadgets/altar.mjs`).
 - `delay.py`: the walls of a delay line, white pieces on a corridor that a queen eats one by one,
   optionally repeating so that it can be made any length. `--checker` puts the checkerboard's band
-  under the corridor instead of solid wall (as under the controller's v channel), and `--spacing s`
-  puts a delay piece on every s-th square only.
+  under the corridor instead of solid wall (as under the controller's v channel), `--vband` the v
+  channel's band of six diagonals, and `--spacing s` puts a delay piece on every s-th square only.
+  `--clock` asks for what a clock's leg needs instead of the strict rule: White may push pawns into
+  emptied squares (`--pushes` deep), `--loose` lets a lost square be one where Black can take back,
+  and `--stops` lets the squares just before and after the line be stops. `--rev` (`--revband`)
+  gives the band under the delay pieces, and `--ends` has z3 place pieces only around the line's two
+  ends; `--near R` freezes the walls further out. The clocks' delay line came from `--k 8 --spacing 1
+  --margin 3 --size 27 --vband --rev --ends --clock --loose --stops --pushes 1 --near 3`
+  (`CLOCK_LINE` in `scripts/gadgets/clockroute.mjs`).
 - `mate.py`: the coup-de-grace channel, which ends at White's king; a queen that reaches one of its
   junctions mates (`scripts/gadgets/mate.mjs`). The model has no king moves, so this script
   writes them out. `--junction` takes several distances, one junction per clause's exit on the

@@ -15,6 +15,7 @@ import { check as checkWalk } from '../scripts/gadgets/walk.mjs';
 import { check as checkController, checkController as checkMergedController, checkControllerGlobal, checkControllerParted, checkControllerCFile, checkControllerV, checkConstant, CONSTANT_ROWS, CONTROLLER_CFILE_ROWS, CONTROLLER_CFILE_LEG, CONTROLLER_PARTED_LAYOUT, CONTROLLER_ROWS, mirror, legal }
   from '../scripts/gadgets/controller.mjs';
 import { check as checkClockBoard } from '../scripts/gadgets/clock.mjs';
+import { clockRouteBoard, checkClockRoutes } from '../scripts/gadgets/clockroute.mjs';
 import { reach, blocking, cOnEntry, chaseEntry } from '../scripts/gadgets/backlash.mjs';
 import { attackWins, checkTermRace, cases as termRaceCases } from '../scripts/gadgets/termrace.mjs';
 import { check as checkSegments } from '../scripts/gadgets/segment.mjs';
@@ -404,6 +405,26 @@ test('PSPACE plan: the clocks leave E on legs of the checkerboard\'s kind', () =
   assert.deepEqual(errs.positions, { b: 4, w: 8 });
   assert.deepEqual(errs.answerable.b, ['12,7', '13,9', '15,9', '16,11', '17,12', '18,13', '19,14', '21,16']);
   assert.deepEqual(errs.answerable.w, ['14,7', '13,5', '15,5']);
+});
+
+test('PSPACE plan: both clocks run from E past a delay line of any length to a corner and up a file', () => {
+  // clockroute.mjs: CONTROLLER_CLOCK_ROWS on a larger board, Black's leg on up x - y = 5 through a
+  // delay line (its two ends from delay.py, its middle repeated) to a corner and a file, White's the
+  // same mirrored. Every position of each clock's progress holds, with all of the other side's
+  // pushes (docs/PSPACE-PLAN.md, "Clocks")
+  for (const [nb, nw, pos] of [[8, 8, { b: 24, w: 28 }], [6, 12, { b: 20, w: 36 }]]) {
+    const board = clockRouteBoard({ nb, nw });
+    const res = checkClockRoutes(board);
+    assert.deepEqual([...res.b], []);
+    assert.deepEqual([...res.w], []);
+    assert.deepEqual({ b: res.b.positions, w: res.w.positions }, pos);
+    if (nb !== 8) continue;
+    // answerable: the controller's, three squares under each of two pieces where the line starts,
+    // two where it ends and the two before the corner (in the controller's coordinates)
+    const down = (s) => { const [x, y] = s.split(',').map(Number); return `${x},${y - board.B}`; };
+    assert.deepEqual(res.b.answerable.map(down), ['12,7', '13,9', '15,9', '16,11', '17,12', '18,13', '19,14', '21,16', '28,20', '28,21', '28,22', '30,23', '30,21', '30,22', '34,28', '36,30', '41,36', '42,37']);
+    assert.deepEqual(res.w.answerable.map(down), ['14,7', '13,5', '15,5', '28,-7', '28,-6', '28,-5', '30,-8', '30,-7', '30,-6', '34,-13', '36,-15', '41,-21', '42,-22']);
+  }
 });
 
 test('PSPACE plan: blocking — a queen on its exit shuts the other in, and one that stepped out first keeps it off', () => {

@@ -472,7 +472,35 @@ So the board holds seven controllers: White's for a₀, b₀ and z, Black's for 
 
    The engine follows every position of each clock's progress with all of the other side's pushes (Black's 4, White's 8), and finds the controller's scenarios intact (`checkClocks`, in `npm test`). A third piece on Black's leg is unsat: on (16,11), C on p0 would see it along the rank.
 
-   **Longer delay lines.** A clock needs about kt + 3 moves, so its leg needs more delay pieces than a window around the controller can hold: a delay line that repeats, of the checkerboard's kind. `delay.py --checker` finds none (unsat with 2 to 5 pieces, spacing 1 to 3). On a delay square the queen must be safe, so the white pawn of k = 2 beside it, which takes on the leg everywhere else, has to go, and under the strict rule that White has no move at all once the queen has eaten, nothing can stand in for it. The clocks' rule is weaker: White may push pawns into the squares the queen has emptied, and those positions are followed. The next search uses it.
+   **Longer delay lines.** A clock needs about kt + 3 moves, so its leg needs more delay pieces than a window around the controller can hold: a delay line that repeats, of the checkerboard's kind. `delay.py --checker` finds none (unsat with 2 to 5 pieces, spacing 1 to 3). On a delay square the queen must be safe, so the white pawn of k = 2 beside it, which takes on the leg everywhere else, has to go, and under the strict rule that White has no move at all once the queen has eaten, nothing can stand in for it. The clocks' rule is weaker: White may push pawns into the squares the queen has emptied, and those positions are followed.
+
+   With that rule (`delay.py --clock`) the band under the line turns around. Counting k from the line, the band under the delay pieces (`DELAY_ZONE`, `.pP.BP`) has:
+   - nothing on k = 1, so no pawn pushes into a square the queen has eaten;
+   - black pawns on k = 2, so no pawn of White's takes on a delay square;
+   - White's pawns on k = 3, which take a queen that steps off the line;
+   - empty squares on k = 4, bishops on k = 5 and White's pawns on k = 6.
+
+   This band is the same under every piece, so a line can be cut in the middle and stretched. Its two ends, where it meets the plain band, z3 found with `--ends --loose --stops` (8 pieces, 8 minutes). The engine then pared them down to 20 squares at the start and 13 at the end (`CLOCK_LINE` in [`clockroute.mjs`](../scripts/gadgets/clockroute.mjs)). The line starts after a stop SB, where a queen may wait. The engine also caught a flaw in the search's model: a push that attacks the queen on a stop made the stop count as lost, so its other moves went unchecked. `delay.py` now decides whether a square is a stop where the queen arrives, before any push.
+
+   **The routes.** [`clockroute.mjs`](../scripts/gadgets/clockroute.mjs) puts `CONTROLLER_CLOCK_ROWS` on a larger board and runs each clock on to a file:
+   - Black's leg runs up x − y = 5 through the plain band, past SB and through the delay line, to a corner Z. The corner is the v channel's corner from `CONTROLLER_V_ROWS`. From Z the leg turns up the file x = Z.x.
+   - White's route is the same, mirrored about y = 7.5 with the colours swapped. Rows 2 to 5 under White's leg in `CONTROLLER_CLOCK_ROWS` are now the mirror of the plain band, so that the leg runs on below the board. The controller's checks are unchanged by this.
+
+   The engine follows every position of each clock's progress with all of the other side's pushes. `npm test` checks 8 and 8 pieces, and 6 and 12. The controller's scenarios still hold on the controller's window of that board. The concessions are answerable squares:
+   - three under each of two pieces where the line starts;
+   - two where it ends;
+   - the two before the corner, as before the v channel's corner.
+
+   A queen that stops on one of them is taken, but the clock's side can take back: the clock is traded for a pawn.
+
+   **Counting.** The band's phase depends on the parity of x, so a line stretches two pieces at a time: `CLOCK_LINE` takes any even n ≥ 6. Black's clock moves:
+   - onto E;
+   - onto (14,9);
+   - onto each of the n pieces;
+   - onto the corner;
+   - up the file.
+
+   That is n + 4 moves to wherever the file ends. White's queen eats two pieces before its leg turns, so for the same total it needs one piece fewer, and the two clocks need lines of both parities. A second pair of ends, from a line of odd length, gives the other parity. The corner must also lie on one of the region's files, six apart (x ≡ 1 mod 6 in the controller's coordinates), and clear of the line (Z.x ≥ SB.x + n + 7).
 5. **White's side.** The mirror image (`mirror`), with the white region below the controllers and the black king at the bottom.
 
 The engine cannot solve a board this size, but it can check every part in place: walls frozen, corridors lost or stops, each controller's scenarios, each route's length, each altar's fight, and the intended play line from the first move to mate.
