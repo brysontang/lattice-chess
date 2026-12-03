@@ -12,6 +12,7 @@
  */
 import { pathToFileURL } from 'node:url';
 import { ChessGame } from '../../src/engine/board.js';
+import { fastLoad, shareConfig } from './fastboard.mjs';
 
 // ---------- building boards ----------
 // Top half (White's wall): white pawns everywhere, a zigzag channel of `a` diagonal segments
@@ -113,7 +114,10 @@ export function formulaRace(H, a, b, i = 0, j = 0) {
 // boards; those tables never change, so each load starts from a shallow copy of one game per size.
 const templates = new Map();
 function freshGame(N) {
-  if (!templates.has(N)) templates.set(N, new ChessGame(N, { fiftyMoveRule: false }));
+  if (!templates.has(N)) {
+    templates.set(N, new ChessGame(N, { fiftyMoveRule: false }));
+    shareConfig(N, templates.get(N).config);
+  }
   const g = Object.assign(Object.create(ChessGame.prototype), templates.get(N));
   g.squares = new Array(N * N).fill(null);
   g.kingPos = { w: -1, b: -1 };
@@ -122,7 +126,61 @@ function freshGame(N) {
   return g;
 }
 
+let ENGINE = process.env.LATTICE_ENGINE ?? 'real';
+
+/**
+ * Which engine `load` uses: 'real' (the game's own), 'fast' (fastboard.mjs, for boards the engine
+ * cannot load) or 'check' (both, throwing where their moves, checks or outcomes differ). The
+ * environment variable LATTICE_ENGINE sets it too. Returns the previous choice.
+ */
+export function useEngine(mode) {
+  if (!['real', 'fast', 'check'].includes(mode)) throw new Error(`no engine ${mode}`);
+  const was = ENGINE;
+  ENGINE = mode;
+  return was;
+}
+
 export function load(rows, turn = 'w') {
+  if (ENGINE === 'fast') return fastLoad(rows, turn);
+  const g = realLoad(rows, turn);
+  return ENGINE === 'check' ? checked(g, fastLoad(rows, turn), rows) : g;
+}
+
+const moveKey = (m) => `${m.piece.color}${m.piece.code}${m.from}${m.captured ? 'x' : '-'}${m.to}${m.isEnPassant ? 'ep' : ''}${m.promotion ?? ''}`;
+
+/** The engine's game, with every answer compared with fastboard's (see `useEngine`). */
+function checked(g, f, rows) {
+  const fail = (what, a, b) => { throw new Error(`fastboard differs from the engine (${what}): ${a} / ${b}\n${rows.join('\n')}`); };
+  const over = {
+    generateLegalMoves() {
+      f.turn = g.turn;
+      const a = g.generateLegalMoves(), b = f.generateLegalMoves();
+      const ka = a.map(moveKey).sort().join(' '), kb = b.map(moveKey).sort().join(' ');
+      if (ka !== kb) fail(`legal moves, ${g.turn} to move`, ka, kb);
+      return a;
+    },
+    isInCheck(color = g.turn) {
+      const a = g.isInCheck(color), b = f.isInCheck(color);
+      if (a !== b) fail(`${color} in check`, a, b);
+      return a;
+    },
+    getStatus() {
+      f.turn = g.turn;
+      const a = g.getStatus(), b = f.getStatus();
+      const oa = ['checkmate', 'stalemate'].includes(a.outcome) ? a.outcome : 'on', ob = ['checkmate', 'stalemate'].includes(b.outcome) ? b.outcome : 'on';
+      if (oa !== ob || a.inCheck !== b.inCheck) fail('status', `${a.outcome} ${a.inCheck}`, `${b.outcome} ${b.inCheck}`);
+      return a;
+    },
+    makeMoveFast(m) { f.turn = g.turn; return { u: g.makeMoveFast(m), v: f.makeMoveFast(m) }; },
+    unmakeMoveFast(m, u) { g.unmakeMoveFast(m, u.u); f.unmakeMoveFast(m, u.v); },
+  };
+  return new Proxy(g, {
+    get(t, p) { return p in over ? over[p] : (typeof t[p] === 'function' ? t[p].bind(t) : t[p]); },
+    set(t, p, v) { t[p] = v; if (p === 'turn') f.turn = v; return true; },
+  });
+}
+
+function realLoad(rows, turn = 'w') {
   const N = rows.length;
   const g = freshGame(N);
   for (let r = 0; r < N; r++) {
@@ -145,13 +203,76 @@ export function load(rows, turn = 'w') {
   return g;
 }
 
+/**
+ * fastboard against the engine on random positions: both kings, a few pieces of each kind the
+ * gadgets use and many pawns, some on their first rank (long pushes, en passant) and some a step
+ * from promoting, played on at random with both engines compared at every move (the 'check'
+ * engine). Every few moves the position is loaded afresh, which fastboard builds from a board it
+ * has seen. Returns how often each kind of move came up.
+ */
+export function crossCheckFast({ sizes = [10, 12, 16, 24], games = 8, plies = 40, seed = 1 } = {}) {
+  const was = useEngine('check');
+  let s = seed >>> 0;
+  const rnd = (n) => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return (s >>> 8) % n; };
+  const seen = { moves: 0, captures: 0, ep: 0, promotions: 0, checks: 0, mates: 0, stalemates: 0, reloads: 0 };
+  const rowsOf = (g) => {
+    const rows = [], sq = g.squares;
+    for (let y = g.N - 1; y >= 0; y--) {
+      let row = '';
+      for (let x = 0; x < g.N; x++) {
+        const p = sq[y * g.N + x];
+        if (p && p.code.length > 1) return null;   // a piece one letter cannot name
+        row += p ? (p.color === 'w' ? p.code : p.code.toLowerCase()) : '.';
+      }
+      rows.push(row);
+    }
+    return rows;
+  };
+  try {
+    for (const N of sizes) for (let k = 0; k < games; k++) {
+      const cells = Array.from({ length: N }, () => Array(N).fill('.'));
+      const put = (ch, lo, hi) => {
+        for (let tries = 0; tries < 100; tries++) {
+          const x = rnd(N), y = lo + rnd(hi - lo + 1);
+          if (cells[N - 1 - y][x] === '.') { cells[N - 1 - y][x] = ch; return; }
+        }
+      };
+      put('K', 0, N - 1); put('k', 0, N - 1);
+      for (const ch of 'QRBNqrbn') for (let c = rnd(3); c > 0; c--) put(ch, 0, N - 1);
+      for (let c = N + rnd(N); c > 0; c--) put('P', 1, N - 2);
+      for (let c = N + rnd(N); c > 0; c--) put('p', 1, N - 2);
+      for (let c = 2 + rnd(N >> 1); c > 0; c--) { put('P', 1, 1); put('p', N - 2, N - 2); }
+      let g = load(cells.map(r => r.join('')), rnd(2) ? 'w' : 'b');
+      for (let p = 0; p < plies; p++) {
+        const ms = g.generateLegalMoves(), st = g.getStatus();
+        if (g.isInCheck(g.turn)) seen.checks++;
+        if (!ms.length) { seen[st.outcome === 'checkmate' ? 'mates' : 'stalemates']++; break; }
+        // moves that matter most to the comparison, when there are any: en passant, promotions
+        const rare = ms.filter(m => m.isEnPassant || m.promotion || (m.epTrail && rnd(2)));
+        const m = rare.length && rnd(2) ? rare[rnd(rare.length)] : ms[rnd(ms.length)];
+        seen.moves++;
+        if (m.captured) seen.captures++;
+        if (m.isEnPassant) seen.ep++;
+        if (m.promotion) seen.promotions++;
+        g.makeMoveFast(m);
+        const rows = p % 6 === 5 ? rowsOf(g) : null;
+        if (rows) { g = load(rows, g.turn); seen.reloads++; }
+      }
+    }
+  } finally {
+    useEngine(was);
+  }
+  return seen;
+}
+
 export function movers(g, color) {
   const set = new Set();
   const saved = g.turn;
   g.turn = color;
   for (const m of g.generateLegalMoves()) set.add(m.from);
   g.turn = saved;
-  return [...set].map(i => `${g.squares[i].color}${g.squares[i].code}@${i % g.N},${Math.floor(i / g.N)}`);
+  const sq = set.size ? g.squares : [];
+  return [...set].map(i => `${sq[i].color}${sq[i].code}@${i % g.N},${Math.floor(i / g.N)}`);
 }
 
 let nodes = 0;

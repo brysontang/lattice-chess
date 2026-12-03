@@ -564,6 +564,13 @@ So the board holds seven controllers: White's for a₀, b₀ and z, Black's for 
 
 The engine cannot solve a board this size, but it can check every part in place: walls frozen, corridors lost or stops, each controller's scenarios, each route's length, each altar's fight, and the intended play line from the first move to mate.
 
+**An engine for the whole board.** The engine cannot even load a board this size. It sets itself up for each board size with its whole roster and a hash key for every square and kind of piece (472 kinds at 1400 × 1400), and it runs out of memory at 700 × 700. [`fastboard.mjs`](../scripts/gadgets/fastboard.mjs) plays by the same rules without that setup:
+- it takes each piece's moves from the engine's own definitions, so a knight is a bounded knightrider on large boards, and a promotion offers the engine's choices;
+- the walls are frozen, so a board is loaded as one it has seen plus the squares that differ;
+- only pieces that look at a changed square, and the pieces that could move on the board it has seen, can have moves.
+
+`load` in `race.mjs`, which every gadget check uses, takes its engine from `LATTICE_ENGINE`: `real` (the default), `fast`, or `check`, which runs both and fails wherever their moves, checks or outcomes differ. Every check in `npm run test:all` agrees in `check` mode. So do random positions with long pawn pushes, en passant and promotions, compared at every move (`crossCheckFast`, in `npm test`). With `fast`, `npm test` takes 15 seconds instead of 60.
+
 ## Next steps
 
 1. Rebuild the controller from guarded segments (above):

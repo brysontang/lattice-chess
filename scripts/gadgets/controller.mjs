@@ -36,12 +36,17 @@ const key = ([x, y]) => `${x},${y}`;
 /** The board with some squares changed: `over` maps "x,y" to a piece letter or '.'. */
 export function variant(rows, over) {
   const N = rows.length;
-  const g = rows.map(r => [...r]);
+  // only the rows that change are rebuilt: the others stay the same strings, which keeps big boards
+  // cheap to copy and lets fastboard.mjs see at once which rows differ from a board it knows
+  const out = rows.slice(), edit = new Map();
   for (const [k, v] of Object.entries(over)) {
     const [x, y] = k.split(',').map(Number);
-    g[N - 1 - y][x] = v;
+    const r = N - 1 - y;
+    if (!edit.has(r)) edit.set(r, [...rows[r]]);
+    edit.get(r)[x] = v;
   }
-  return g.map(r => r.join(''));
+  for (const [r, cells] of edit) out[r] = cells.join('');
+  return out;
 }
 
 /** Sorted legal moves of the side to move, as "Pa,b-c,d" / "Pa,bxc,d". */

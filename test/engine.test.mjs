@@ -6,7 +6,7 @@ import { auditBoardBalance, evaluatePieceValue, computeScalingSweep } from '../s
 import { AdaptiveAI } from '../src/engine/ai.js';
 import { renderPieceSVG } from '../src/ui/icons.js';
 import { renderScalingChartSVG, renderPawnDefenseStrip, renderGeometryBoardHTML } from '../src/ui/charts.js';
-import { check as checkRaceGadgets, checkFamily as checkRaceFamily } from '../scripts/gadgets/race.mjs';
+import { check as checkRaceGadgets, checkFamily as checkRaceFamily, crossCheckFast } from '../scripts/gadgets/race.mjs';
 import { check as checkQbfEncoding } from '../scripts/gadgets/qbf-g3.mjs';
 import { check as checkSwitch } from '../scripts/gadgets/switch.mjs';
 import { checkSize as checkSnakeSize, checkSearch as checkSnakeSearch, startRows as snakeStartRows }
@@ -633,6 +633,11 @@ test('PSPACE plan: mirror() gives the same position from the other side (Black\'
     const b = legal(mirror(CONTROLLER_ROWS), turn === 'w' ? 'b' : 'w').sort();
     assert.deepEqual(a, b);
   }
+});
+
+test('Hardness gadgets: fastboard, the engine for boards too big for the real one, plays exactly as the real engine (random positions, every move compared)', () => {
+  const seen = crossCheckFast();
+  assert.ok(seen.moves > 1000 && seen.ep >= 10 && seen.promotions >= 50 && seen.mates > 0 && seen.reloads >= 50, JSON.stringify(seen));
 });
 
 test('Docs figures are drawn from the current gadget boards (run `npm run figures` after changing a builder)', () => {

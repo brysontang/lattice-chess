@@ -35,6 +35,11 @@ npm test
 # Run the hardness gadget checks on large composed boards (slow; npm run test:all runs both)
 npm run test:slow
 
+# The gadget checks on fastboard, a stand-in engine for boards too big for the real one ('fast'),
+# or on both engines at once, failing wherever they differ ('check'); the default is 'real'
+LATTICE_ENGINE=fast npm test
+LATTICE_ENGINE=check npm run test:all
+
 # Print 8x8 calibration, N=5..24 rosters, and scale-invariance ratios
 npm run analyze
 
@@ -92,7 +97,8 @@ npm run crosscheck
 │   ├── figures.mjs           # Draws the gadget figures in docs/figures/ from the real boards
 │   ├── design/               # z3 searches for gadget walls (optional, Python; see its README)
 │   └── gadgets/              # Builds the hardness gadgets and checks them with the engine
-│       ├── race.mjs          # Queen races (timing)
+│       ├── race.mjs          # Queen races (timing); `load`, which every gadget check uses
+│       ├── fastboard.mjs     # A fast engine for huge gadget boards, cross-checked with the real one
 │       ├── snake.mjs         # Knight snakes (long forced wins)
 │       ├── switch.mjs        # The one-way switch
 │       ├── qbf-g3.mjs        # The QBF -> short G3 encoding (Theorem D, step 1)
