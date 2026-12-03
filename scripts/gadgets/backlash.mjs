@@ -5,10 +5,14 @@
  * `reach` walks a queen from a start square, stopping only on empty squares where the other side
  * cannot take it at once, and returns every square it reaches with its shortest route.
  *
- *   node scripts/gadgets/backlash.mjs     # C on the parted controller, and on the region stacked on it
+ *   node scripts/gadgets/backlash.mjs     # C on the parted controller, and on the region stacked on it;
+ *                                         # blocking on the controller with both turns
+ *
+ * `blocking` (docs/PSPACE-PLAN.md, "Blocking"): once set, a queen standing on its exit shuts the
+ * other one in at home, and a queen that has stepped out first keeps the other off its route.
  */
 import { pathToFileURL } from 'node:url';
-import { CONTROLLER_PARTED_ROWS, CONTROLLER_PARTED_LAYOUT, CONTROLLER_PARTED_LEGS, legal, variant } from './controller.mjs';
+import { CONTROLLER_PARTED_ROWS, CONTROLLER_PARTED_LAYOUT, CONTROLLER_PARTED_LEGS, CONTROLLER_V_ROWS, CONTROLLER_V_LEGS, legal, variant } from './controller.mjs';
 import { buildEntry } from './entry.mjs';
 
 const key = ([x, y]) => `${x},${y}`;
@@ -68,9 +72,42 @@ export function cAfterQ() {
   return out;
 }
 
+/** A queen's moves from `from`, each with whether the other side can take it there at once. */
+export function moves(rows, side, from) {
+  const Q = side === 'w' ? 'Q' : 'q', other = side === 'w' ? 'b' : 'w';
+  return legal(rows, side).map(parse).filter(m => m.from === from).map(m => {
+    const r = variant(rows, { [from]: '.', [m.to]: Q });
+    return { to: m.to, cap: m.cap, lost: legal(r, other).map(parse).some(x => x.cap && x.to === m.to) };
+  });
+}
+
+/**
+ * Blocking on CONTROLLER_V_ROWS, set: the squares a queen at home can still reach safely in one
+ * move once the other queen stands on its exit (`shut`), and the squares a queen reaches from
+ * home, stopping only where it is safe, while the other one waits on a square of its route
+ * (`kept`: eT and the corner for Q, p0 and C's turn for C).
+ */
+export function blocking() {
+  const L = CONTROLLER_PARTED_LAYOUT, rows = CONTROLLER_V_ROWS;
+  const h = key(L.h), c = key(L.c), p0 = key(L.p0), eT = key(L.eT), corner = CONTROLLER_V_LEGS.v.corner;
+  const SET = { [p0]: '.', [key(L.p1)]: 'P' };
+  const safe = (b, side, from) => moves(b, side, from).filter(m => !m.lost).map(m => m.to).sort();
+  const shut = {
+    'C on p0': safe(variant(rows, { ...SET, [c]: '.', [p0]: 'Q' }), 'b', h),
+    'Q on eT': safe(variant(rows, { ...SET, [h]: '.', [eT]: 'q' }), 'w', c),
+  };
+  const kept = {};
+  for (const [name, at] of [['Q on eT', eT], ['Q on the corner', corner]]) kept[name] = [...reach(rows, 'w', c, { over: { ...SET, [h]: '.', [at]: 'q' } }).keys()];
+  for (const [name, at] of [['C on p0', p0], ['C on its turn', '7,7']]) kept[name] = [...reach(rows, 'b', h, { over: { ...SET, [c]: '.', [at]: 'Q' } }).keys()];
+  return { shut, kept };
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const o = cAfterQ();
   for (const st of ['unset', 'set']) console.log(`${st}: C reaches ${o[st].reached.length} of Q's ${o[st].of} corridor squares on the parted controller`);
-  const moves = (p) => (p ? `${p.length - 1} moves (${p.join(' > ')})` : 'never');
-  console.log(`with the region on top: ${o.region.above} squares above the controller, the not-v island in ${moves(o.region.island)}, its clause island in ${moves(o.region.clause)}`);
+  const count = (p) => (p ? `${p.length - 1} moves (${p.join(' > ')})` : 'never');
+  console.log(`with the region on top: ${o.region.above} squares above the controller, the not-v island in ${count(o.region.island)}, its clause island in ${count(o.region.clause)}`);
+  const b = blocking();
+  for (const [k, v] of Object.entries(b.shut)) console.log(`${k}: the other queen at home can only go safely to ${v.join(' ')}`);
+  for (const [k, v] of Object.entries(b.kept)) console.log(`${k}: the other queen reaches ${v.join(' ')}`);
 }

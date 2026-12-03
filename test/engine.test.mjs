@@ -14,7 +14,7 @@ import { checkSize as checkSnakeSize, checkSearch as checkSnakeSearch, startRows
 import { check as checkWalk } from '../scripts/gadgets/walk.mjs';
 import { check as checkController, checkController as checkMergedController, checkControllerGlobal, checkControllerParted, checkControllerCFile, checkControllerV, CONTROLLER_CFILE_ROWS, CONTROLLER_CFILE_LEG, CONTROLLER_PARTED_LAYOUT, CONTROLLER_ROWS, mirror, legal }
   from '../scripts/gadgets/controller.mjs';
-import { reach } from '../scripts/gadgets/backlash.mjs';
+import { reach, blocking } from '../scripts/gadgets/backlash.mjs';
 import { check as checkSegments } from '../scripts/gadgets/segment.mjs';
 import { check as checkCrossings, checkCrossing, buildBoundary, switchDistances, CROSSINGS, buildGrid, checkGrid, checkCorridors } from '../scripts/gadgets/crossing.mjs';
 import { ALTAR, checkAltar } from '../scripts/gadgets/altar.mjs';
@@ -390,6 +390,18 @@ test('PSPACE plan: the v channel turns up a file at a corner, which keeps C out'
   assert.deepEqual(errs.answerable, ['17,17', '18,18', '7,6', '7,5']);
   assert.deepEqual(errs.back, ['8,8', '9,9', '10,10', '11,11']);
   assert.deepEqual(errs.reached, ['15,15', '16,16']);
+});
+
+test('PSPACE plan: blocking — a queen on its exit shuts the other in, and one that stepped out first keeps it off', () => {
+  // backlash.mjs, blocking(), on CONTROLLER_V_ROWS once set (docs/PSPACE-PLAN.md, "Blocking")
+  const { shut, kept } = blocking();
+  assert.deepEqual(shut['C on p0'], ['12,9', '13,8']);
+  assert.deepEqual(shut['Q on eT'], ['11,9', '13,8']);
+  // the shared diagonal from C's turn to the corner, the v file above it and C's file below the turn
+  const route = new Set([...Array.from({ length: 13 }, (_, i) => `${7 + i},${7 + i}`), ...Array.from({ length: 8 }, (_, i) => `19,${20 + i}`), ...Array.from({ length: 5 }, (_, i) => `7,${6 - i}`)]);
+  for (const [k, v] of Object.entries(kept)) assert.deepEqual(v.filter(s => route.has(s)), [], k);
+  assert.deepEqual(kept['Q on eT'].sort(), ['11,10', '11,9', '13,7', '13,8']);
+  assert.deepEqual(kept['C on p0'].sort(), ['12,8', '12,9', '13,8']);
 });
 
 test('PSPACE plan: with the region on top, both channels come up their files to their islands in 2 moves', () => {
