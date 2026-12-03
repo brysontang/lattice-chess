@@ -19,7 +19,7 @@ import { clockRouteBoard, checkClockRoutes, controllerWindow } from '../scripts/
 import { reach, blocking, cOnEntry, chaseEntry } from '../scripts/gadgets/backlash.mjs';
 import { attackWins, checkTermRace, cases as termRaceCases } from '../scripts/gadgets/termrace.mjs';
 import { check as checkSegments } from '../scripts/gadgets/segment.mjs';
-import { check as checkCrossings, checkCrossing, buildBoundary, switchDistances, CROSSINGS, buildGrid, checkGrid, checkCorridors } from '../scripts/gadgets/crossing.mjs';
+import { check as checkCrossings, checkCrossing, buildBoundary, switchDistances, CROSSINGS, buildGrid, checkGrid, checkCorridors, stepsAcross } from '../scripts/gadgets/crossing.mjs';
 import { ALTAR, checkAltar } from '../scripts/gadgets/altar.mjs';
 import { MATE, MATE2, checkMate } from '../scripts/gadgets/mate.mjs';
 import { buildCdg, checkCdg, CDG_SMALL, CDG_LARGE } from '../scripts/gadgets/cdg.mjs';
@@ -541,6 +541,24 @@ test('PSPACE plan: a crossing region of files and diagonals, with islands as loc
   assert.deepEqual(checkGrid(w, { at: w.crossings.filter(c => c.X[1] <= 50).map(c => c.X), arm: 3 }), []);
   const low = w.corridors.filter(s => Number(s.split(',')[1]) <= 22);
   assert.deepEqual(checkCorridors(w.rows, w.corridors, { answerable: true, only: low }).errs, []);
+});
+
+test('PSPACE plan: a clock file crosses literal diagonals strictly, so no queen steps across', () => {
+  // at a plain through-crossing a queen steps across between X+(-1,-1) and X+(0,-1), a move late:
+  // harmless onto a clause file, but a literal queen on a clock file would ride it to mate past its
+  // altar. The strict patch (z3, grid_patch.py --strict) makes X+(0,-1) answerable (docs/PSPACE-PLAN.md, "Clocks")
+  const plain = buildGrid({ N: 47, files: [5, 11, 17, 23, 29, 35, 41], diags: [30, 9], yb: 3 });
+  assert.deepEqual(stepsAcross(plain.rows, plain.corridors, [29, 38]), [['28,37', '29,37'], ['29,37', '28,37']]);
+  // a clock's file x = 5 crossing both diagonals strictly, another strict crossing beside islands
+  const w = buildGrid({ N: 59, files: [5, 11, 17, 23, 29, 35, 41, 47, 53], diags: [42, 21], yb: 3, islands: [[11, 32], [17, 38]], strict: [[5, 47], [5, 26], [29, 50]], bottom: 8 });
+  assert.deepEqual(w.crossings.filter(c => c.kind === 'strict').map(c => c.X.join(',')), ['5,47', '5,26', '29,50']);
+  assert.deepEqual(checkGrid(w, { at: w.crossings.filter(c => c.X[1] <= 50).map(c => c.X), arm: 3 }), []);
+  // the whole clock file, from where it comes up through White's wall to the upper diagonal: lost
+  // or a stop (the checkerboard's, below each diagonal)
+  const file = w.corridors.filter(s => s.startsWith('5,') && Number(s.split(',')[1]) <= 50);
+  const r = checkCorridors(w.rows, w.corridors, { answerable: true, only: file });
+  assert.deepEqual(r.errs, []);
+  assert.deepEqual(r.stops, ['5,21', '5,23', '5,42', '5,44']);
 });
 
 test('PSPACE plan: an altar with one rook lets two queens through in 4 moves and holds one off for ever', () => {

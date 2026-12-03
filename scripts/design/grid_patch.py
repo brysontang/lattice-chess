@@ -1,6 +1,6 @@
 """Search a local patch of walls around one crossing of a corridor grid (z3; docs/PSPACE-PLAN.md,
 "Crossings").
-    python3 scripts/design/grid_patch.py region.json X kind [margin] [--answerable] [--gate] [--start] [--core]
+    python3 scripts/design/grid_patch.py region.json X kind [margin] [--answerable] [--strict] [--gate] [--start] [--core]
 region.json: {"rows": [...], "files": [...], "diags": [...]} (rows top first). X is "x,y"; kind is
 island or through, or none for a patch with no crossing at X (such as where a diagonal leaves the
 region). Free squares: the window of `margin` around X (no knights: big boards have
@@ -23,6 +23,12 @@ X = tuple(int(v) for v in sys.argv[2].split(','))
 KIND = sys.argv[3]
 M = int(sys.argv[4]) if len(sys.argv) > 4 and not sys.argv[4].startswith('--') else 3
 ANS = '--answerable' in sys.argv
+# (--strict) no step across: the file square just below X, X+(0,-1), the one square a queen on the
+# diagonal can step to from X+(-1,-1), is lost too, if only to a capture Black can answer (it can
+# never be lost cleanly). So no queen changes corridors at X, as where a clock's file crosses a
+# literal diagonal (docs/PSPACE-PLAN.md, "Clocks")
+STRICT = '--strict' in sys.argv
+BX = (X[0], X[1] - 1)
 bg = {(x, y): rows[N - 1 - y][x] for y in range(N) for x in range(N)}
 corr = {s for s, c in bg.items() if c == '.' and (s[0] in files or (s[1] - s[0]) in diags)}
 if '--start' in sys.argv:
@@ -47,7 +53,7 @@ def along(s):
         t = (s[0] + dx, s[1] + dy)
         while t in corr: out.add(t); t = (t[0] + dx, t[1] + dy)
     return out
-taken = (lambda over, sq: Gd.attacks(over, 'w', sq)) if ANS else (lambda over, sq: Gd.clean_capture(over, 'w', sq))
+taken = (lambda over, sq: Gd.attacks(over, 'w', sq) if ANS or (STRICT and sq == BX) else Gd.clean_capture(over, 'w', sq))
 GR = {}
 def add(n, c): GR.setdefault(n, []).append(c)
 near = sorted(s for s in corr if abs(s[0] - X[0]) <= M and abs(s[1] - X[1]) <= M)
@@ -64,6 +70,8 @@ for s in near:
         add(f'{s} White frozen', Implies(Not(lost[s]), Not(e)))
 if KIND in ('island', 'through'):
     add(f'crossing {KIND}', lost[X] if KIND == 'through' else Not(lost[X]))
+if STRICT:
+    add('strict: no step across', lost[BX])
 if '--gate' in sys.argv:
     # (--gate) X is also a gate against a white queen that follows a black one up the file below X
     # (docs/PSPACE-PLAN.md, "Backlash, measured"): a white queen on X is lost, and one on the file
@@ -88,7 +96,7 @@ if sol is None:
         for x in sorted(str(x) for x in S.unsat_core()): print('  ' + x)
 else:
     out = Gd.show(sol)
-    tag = ''.join(f'_{o[2:]}' for o in ('--gate', '--start') if o in sys.argv)
+    tag = ''.join(f'_{o[2:]}' for o in ('--gate', '--start', '--strict') if o in sys.argv)
     json.dump({'rows': out, 'files': files, 'diags': diags}, open(sys.argv[1].replace('.json', f'_{KIND}_{X[0]}_{X[1]}{tag}_m{M}.json'), 'w'))
     for y in range(min(N - 1, X[1] + M + 1), max(-1, X[1] - M - 2), -1):
         print(f'{y:2d} ' + out[N - 1 - y][max(0, X[0] - M - 1):X[0] + M + 2])

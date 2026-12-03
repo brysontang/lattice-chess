@@ -316,13 +316,22 @@ export function buildOpposite(N, { seam = 3 } = {}) {
 // white rooks guard the file squares a queen can reach from X, and three squares are left empty.
 const ISLAND = [[-2, 2, 'R'], [1, 2, '.'], [-2, 1, 'R'], [-2, 0, 'R'], [1, -1, 'p'], [2, -1, '.'], [2, -2, '.']];
 
+// The strict patch for buildGrid (docs/PSPACE-PLAN.md, "Clocks"), found by z3 inside the grid
+// (`grid_patch.py --strict`, margin 3, 1 minute): a through-crossing where no queen changes
+// corridors. At a plain through-crossing a queen steps across between X+(-1,-1) on the diagonal
+// and X+(0,-1) on the file. Here a white pawn on X+(1,-2) takes a queen on X+(0,-1), and the black
+// pawn on X+(1,0) can only take back, so neither queen can step across, and a clock's file can
+// cross a literal diagonal without letting a literal queen onto it. Changes relative to X.
+export const STRICT = [[2, -3, 'P'], [3, -3, 'B'], [-3, -2, '.'], [1, -2, 'P'], [2, -2, 'B'], [3, -2, '.'], [2, -1, '.'], [-3, 0, 'B'], [1, 2, '.']];
+
 /**
  * A crossing region: files (literal channels) cross (1,1) diagonals (clause channels). Between two
  * files a strip is a stack of walls: White's wall above each diagonal, the checkerboard below it
  * (black right under the diagonal), and halfway down to the next diagonal a seam of bishops (empty
  * squares on the checkerboard's black squares, white bishops under them). Below the last diagonal
  * the checkerboard sits on Black's wall (rows up to `yb`). Every crossing is a through-crossing;
- * `islands` lists the crossings that get the island patch instead.
+ * `islands` lists the crossings that get the island patch instead, and `strict` those that get the
+ * strict patch (no step across).
  * Files are 6 apart and run from row yb + 3 up, on a black pawn; diagonals are y - x = o for o in
  * `diags` (decreasing), 21 apart in the grids tested (the seams then lie far from every crossing,
  * so every crossing has the same surroundings).
@@ -334,7 +343,7 @@ const ISLAND = [[-2, 2, 'R'], [1, 2, '.'], [-2, 1, 'R'], [-2, 0, 'R'], [1, -1, '
  * wall at `yb`. Files then start at row `bottom`, on a white bishop, so that corridors can come
  * up into the region from below through White's wall (docs/PSPACE-PLAN.md, "A tiny instance").
  */
-export function buildGrid({ N, files, diags, yb, islands = [], bottom = null, gap = 21 }) {
+export function buildGrid({ N, files, diags, yb, islands = [], strict = [], bottom = null, gap = 21 }) {
   const pb = (((diags[diags.length - 1] - 1) % 2) + 2) % 2;
   if (bottom === null) for (const a of files) if ((a + yb) % 2 !== pb) throw new Error(`file ${a}: its cap would touch white pawns (choose yb of the other parity)`);
   const seams = bottom === null ? diags : [...diags, diags[diags.length - 1] - gap];
@@ -384,16 +393,18 @@ export function buildGrid({ N, files, diags, yb, islands = [], bottom = null, ga
     else g[N - 2][xt + 2] = 'P';
   }
   for (const [x0, y0] of islands) for (const [dx, dy, c] of ISLAND) g[y0 + dy][x0 + dx] = c;
+  for (const [x0, y0] of strict) for (const [dx, dy, c] of STRICT) g[y0 + dy][x0 + dx] = c;
   g[N - 1][0] = 'K';
   g[0][N - 1] = 'k';
   const rows = [];
   for (let y = N - 1; y >= 0; y--) rows.push(g[y].join(''));
   const corridors = [];
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (g[y][x] === '.' && (fileSet.has(x) || diags.includes(y - x))) corridors.push(key([x, y]));
-  const isle = new Set(islands.map(key));
+  const isle = new Set(islands.map(key)), strictSet = new Set(strict.map(key));
   const crossings = [];
   for (const a of files) for (const o of diags) {
-    if (a + o >= yb + 2 && a + o <= N - 2) crossings.push({ X: [a, a + o], kind: isle.has(key([a, a + o])) ? 'island' : 'through' });
+    const k = key([a, a + o]);
+    if (a + o >= yb + 2 && a + o <= N - 2) crossings.push({ X: [a, a + o], kind: isle.has(k) ? 'island' : strictSet.has(k) ? 'strict' : 'through' });
   }
   return { rows, corridors, crossings };
 }
@@ -402,7 +413,8 @@ export function buildGrid({ N, files, diags, yb, islands = [], bottom = null, ga
  * Engine check of a grid from buildGrid: with the corridors empty nobody moves; every corridor
  * square within `arm` of a crossing in `at` (default: all crossings) is lost (answerable captures
  * allowed) or a stop; an island's centre is a stop and changing corridors there takes 2 moves; a
- * through-crossing's centre is lost and changing corridors there takes at least 3.
+ * through-crossing's centre is lost and changing corridors there takes at least 3; at a strict
+ * crossing no stop of one corridor has a move onto a stop of the other (`stepsAcross`).
  */
 export function checkGrid(g, { arm = 2, at = null } = {}) {
   const errs = [];
@@ -418,9 +430,31 @@ export function checkGrid(g, { arm = 2, at = null } = {}) {
     // (searched to depth 2 only: an island needs exactly 2 moves, a through-crossing more)
     const d = switchDistances({ rows: g.rows, X: c.X, A: [0, 1], B: [1, 1] }, 2);
     if (c.kind === 'island' && (lost || d.some(v => v !== 2))) errs.push(`island at ${k}: centre ${lost ? 'lost' : 'a stop'}, changing corridors takes ${d.join(' ')}`);
-    if (c.kind === 'through' && (!lost || d.some(v => v <= 2))) errs.push(`through-crossing at ${k}: centre ${lost ? 'lost' : 'a stop'}, changing corridors takes ${d.join(' ')}`);
+    if (c.kind !== 'island' && (!lost || d.some(v => v <= 2))) errs.push(`${c.kind} crossing at ${k}: centre ${lost ? 'lost' : 'a stop'}, changing corridors takes ${d.join(' ')}`);
+    if (c.kind === 'strict') for (const [s, t] of stepsAcross(g.rows, g.corridors, c.X, arm)) errs.push(`strict crossing at ${k}: a queen steps across from ${s} to ${t}`);
   }
   return errs;
+}
+
+/**
+ * The moves by which a black queen changes corridors at the crossing X of a file and a diagonal,
+ * from a stop within `arm` of X on one corridor to a square of the other where it is not lost
+ * (answerable captures count as lost): [from, to] pairs.
+ */
+export function stepsAcross(rows, corridors, X, arm = 3) {
+  const all = new Set(corridors), out = [];
+  const lostAt = (r, sq) => cleanCapture(r, 'w', sq) || legal(r, 'w').some(m => m.endsWith('x' + sq));
+  const onFile = (s) => sqOf(s)[0] === X[0], onDiag = (s) => { const [x, y] = sqOf(s); return y - x === X[1] - X[0]; };
+  for (const s of corridors) {
+    const [x, y] = sqOf(s);
+    if (Math.abs(x - X[0]) > arm || Math.abs(y - X[1]) > arm || lostAt(variant(rows, { [s]: 'q' }), s)) continue;
+    const mine = onFile(s) ? onFile : onDiag;
+    for (const m of legal(variant(rows, { [s]: 'q' }), 'b').map(parse)) {
+      if (m.from !== s || m.cap || !all.has(m.to) || mine(m.to)) continue;
+      if (!lostAt(variant(rows, { [s]: '.', [m.to]: 'q' }), m.to)) out.push([s, m.to]);
+    }
+  }
+  return out;
 }
 
 /** The boundary through-crossings at several sizes, both ways round. */
