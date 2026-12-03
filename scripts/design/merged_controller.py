@@ -56,19 +56,21 @@ cannot follow C: once C has gone, a black queen on the turn is lost, and the dia
 --p0 x,y puts the flip pawn's square elsewhere than the middle of the board.
 --bclock d:K:D and --wclock d:K:D give Black's and White's clock a leg from the clock square in
 direction d: K squares the clock queen slides past (empty, and lost for it), then D pieces of the
-other side, the first pieces of its delay line, and then the rest of the line, empty and
-lost, out through plain wall to the edge of the board (outside the window the pawn that would push
-into it becomes a bishop). Segments separated by '/' make the leg turn: the next segment runs on
-from the last square of the one before, its last delay piece or (D = 0) an empty corner where the
-queen stops. With the other queen gone, the clock queen is safe on the clock square and on each
-delay piece and corner, also from the other queen on its exit or on a stop of its route; the other
-side's walls stay still; and the clock queen can go on to the next piece or corner, go back to one
-it has passed, to the clock square or home, or move only where it is lost. Black's clock is
-checked set only (C can only leave a set controller). --bgap and --wgap list squares x,y;x,y
-(in order) whose pieces the clock queen may take for free, one after the other: the gap a
-controller cannot close (docs/PSPACE-PLAN.md, "Clocks"). The leg is checked with each prefix of
-them eaten, and the queen on each eaten one is safe and can only go back, take the next one, or
-move where it is lost. --window takes several rectangles separated by ';'.
+other side, the first pieces of its delay line, and then the rest of the line, empty and lost, out
+through plain wall (outside the window the pawn that would push into it becomes a bishop) to the
+edge of the area a window can cover. Segments separated by '/' make the leg turn: the next segment
+runs on from the last square of the one before, its last delay piece or (D = 0) an empty corner
+where the queen stops. The model follows the clock's progress, with the other queen gone: the
+clock queen on the clock square, on each delay piece and corner in turn, and gone on down its
+line. There it is safe, also from the other queen on its exit or on a stop of its route; both
+sides' walls stay still, but for pawns that push into squares that have been emptied (the other
+side's pushes are followed, --pushes N deep, 2 by default; a push that attacks the queen must be
+answered by its next move on); and the clock queen can go on, go back to a square it has stood on,
+home, or to a square the other queen guarded from home, or move only where it is lost. Its moves
+off the route are not followed: they only cost its side tempo. Black's clock is checked set only
+(C can only leave a set controller). --bgap and --wgap list squares x,y;x,y whose pieces the
+clock queen may take for free: the gap a controller cannot close (docs/PSPACE-PLAN.md, "Clocks").
+--window takes several rectangles separated by ';'.
     python3 scripts/design/merged_controller.py h c G H ...   (separate clock squares)
     e.g.  python3 scripts/design/merged_controller.py 1,-3 0,-1 2,-3 --channels --margin 3
 """
@@ -86,7 +88,7 @@ def parse(s):
 # A layout is given relative to the flip pawn's square p0 = (0,0), as listed by
 # controller_layouts.py: Q's home h, C's home c and the clock square E. The exits are on the file
 # beside the pawn: eT = (dx,1), eF = (dx,2) with dx = +1 or -1, taken from h's side.
-args = [a for i, a in enumerate(sys.argv[1:], 1) if not a.startswith('--') and sys.argv[i - 1] not in ('--margin', '--fix', '--size', '--runs', '--vdir', '--ndir', '--part', '--partopen', '--base', '--window', '--vturn', '--p0', '--cfile', '--bclock', '--wclock', '--bgap', '--wgap')]
+args = [a for i, a in enumerate(sys.argv[1:], 1) if not a.startswith('--') and sys.argv[i - 1] not in ('--margin', '--fix', '--size', '--runs', '--vdir', '--ndir', '--part', '--partopen', '--base', '--window', '--vturn', '--p0', '--cfile', '--bclock', '--wclock', '--bgap', '--wgap', '--pushes')]
 RELAXED = '--relaxed' in sys.argv
 CAPTURES = '--captures' in sys.argv
 CLEAN = '--clean' in sys.argv
@@ -210,6 +212,8 @@ for opt, side in (('--bclock', 'b'), ('--wclock', 'w')):
                         'dels': [q for q, k_ in stations if k_ == 'del'],
                         'corners': [q for q, k_ in stations if k_ == 'corner']}
 # (--bgap / --wgap) squares whose pieces the clock queen may take for free, in order
+# (--pushes N) how many pawn pushes into emptied squares the clock positions follow (default 2)
+PUSHES = int(sys.argv[sys.argv.index('--pushes') + 1]) if '--pushes' in sys.argv else 2
 GAPS = {side: [parse(t) for t in sys.argv[sys.argv.index(opt) + 1].split(';')]
         for opt, side in (('--bgap', 'b'), ('--wgap', 'w')) if opt in sys.argv}
 fset = set(free)
@@ -710,12 +714,7 @@ def far_rest(L, t):
 for side, L in CLOCKS.items():
     # The clock legs (--bclock, --wclock). Once the other queen has gone, the clock queen leaves
     # its clock square along the leg: it slides past the empty squares, eats the delay pieces one
-    # by one, stops on the empty corners, and slides on into the rest of the line. On the clock
-    # square and on each station (a delay piece or a corner) it is safe, also from the other queen
-    # standing on one of the stops of its own route; the other side's walls stay still (relaxed:
-    # but for quiet moves into squares the queens have left); and the clock queen goes on to the
-    # next station, or back to one it has passed, the clock square or home, or moves where it is
-    # lost (a capture must be taken back at once).
+    # by one, stops on the empty corners, and slides on into the rest of the line.
     me, other = side, ('w' if side == 'b' else 'b')
     qch = 'q' if side == 'b' else 'Q'
     start, stations = L['start'], L['stations']
@@ -740,125 +739,109 @@ for side, L in CLOCKS.items():
             watchers = [eF] if st is UNSET else [eT]
             if OPENLEGS:
                 watchers += [NSTOP] if st is UNSET else [VSTOP] + ([VCORNER] if VCORNER else [])
+        opawn = 'P' if side == 'b' else 'p'
+        ody = 1 if opawn == 'P' else -1
 
-        def place(qsq, eaten, wsq=None, st=st):
-            if side == 'b':
-                o = with_(st, c=wsq, q=qsq)
-            else:
-                o = with_(st, q=wsq, c=qsq)
-            for s_ in eaten:
+        def place(qsq, gone):
+            o = with_(st, c=None, q=qsq) if side == 'b' else with_(st, q=None, c=qsq)
+            for s_ in gone:
                 o[s_] = '.'
-            o[qsq] = qch
+            if qsq is not None:
+                o[qsq] = qch
             return o
 
         def pushers(d, gone, qsq):
-            """The pawns that can push into the emptied square d: (square, letter), either side's."""
-            out = []
-            for ch, dy in (('P', 1), ('p', -1)):
-                u = (d[0], d[1] - dy)
-                if 0 <= u[1] < N and u not in gone and u not in (qsq, h, c, start) and u not in core \
-                        and (u in fset or bg.get(u) == ch):
-                    out.append((u, ch))
-            return out
+            """The other side's pawn that can push into the emptied square d, if any."""
+            u = (d[0], d[1] - ody)
+            if 0 <= u[1] < N and u not in gone and u != qsq and u not in core and (u in fset or bg.get(u) == opawn):
+                return u
+            return None
 
-        def pawn_hits(d, ch):
-            dy = 1 if ch == 'P' else -1
-            return {(d[0] - 1, d[1] + dy), (d[0] + 1, d[1] + dy)}
-
-        # Each position of the queen, once it has gone furthest to station i (-1: still on the
-        # clock square) with a prefix of the gap eaten: on that station, or back on a square it has
-        # stood on. Then once a pawn has pushed into a square that has been emptied (a waiting
-        # move, which the clock queen can answer with its own), and once the queen has taken that
-        # pawn, and once a second pawn has pushed in. A push that attacks the queen must be
-        # answered at once: then only the position after it takes the pawn back counts.
-        # (`exploreClock` follows every position.)
+        # The clock's progress: the queen on the clock square, on each station in turn (having
+        # eaten the delay pieces before it), and gone on down the rest of its line. Its own moves
+        # off that route are its side's business: they only cost it tempo, and are not followed.
+        # The other side may push pawns into squares that have been emptied, which it then must
+        # not be able to use for anything else; those positions are followed, two pushes deep
+        # (--pushes). A push that attacks the queen is answered by the queen's next move on.
         todo = []
-        for k in range(len(gaps) + 1):
-            gap = gaps[:k]
-            for i in range(-1, len(stations)):
-                reached = [q for q, _ in stations[:i + 1]]
-                eaten = list(dict.fromkeys([q for q, k_ in stations[:i + 1] if k_ == 'del'] + list(gap)))
-                for qsq in dict.fromkeys([start] + reached + list(gap)):
-                    todo.append(dict(qsq=qsq, i=i, gap=gap, front=qsq == (stations[i][0] if i >= 0 else start),
-                                     gone=[q for q in eaten if q != qsq] + ([start] if qsq != start else []),
-                                     extra={}, guard=[], tag='', depth=0))
+        for i in range(-1, len(stations) + 1):
+            qsq = start if i < 0 else stations[i][0] if i < len(stations) else None
+            gone = [q for q, k_ in stations[:i + 1] if k_ == 'del' and q != qsq] + ([start] if i >= 0 else [])
+            todo.append(dict(qsq=qsq, i=i, gone=gone, extra={}, guard=[], tag='', depth=0))
         seen_pos = set()
         while todo:
             T = todo.pop(0)
-            qsq, i, gap, gone, extra = T['qsq'], T['i'], T['gap'], T['gone'], T['extra']
-            key_ = (qsq, i, tuple(gap), tuple(sorted(gone)), tuple(sorted(extra.items())))
+            qsq, i, gone, extra = T['qsq'], T['i'], T['gone'], T['extra']
+            key_ = (qsq, i, tuple(sorted(gone)), tuple(sorted(extra.items())))
             if key_ in seen_pos:
                 continue
             seen_pos.add(key_)
             o = place(qsq, [q for q in gone if q not in extra])
             o.update(extra)
-            empty_now = {q for q in gone if q not in extra}
-            # (a pawn may push into a square that has been emptied; nothing else may move into one)
-            vacated = {h, c} | empty_now
-            nxt, nkind = (None, None) if i + 1 >= len(stations) else stations[i + 1]
-            stood = {start} | {q for q, _ in stations[:i + 1]} | set(gaps)
+            empty_now = ({h, c} | set(gone)) - set(extra)
+            vacated = empty_now
+            nxt, nkind = (None, None) if qsq is None or i + 1 >= len(stations) else stations[i + 1]
+            stood = {start} | {q for q, _ in stations[:i + 1]}
             ok = stood | {h if side == 'b' else c}
-            tg = (f' (the gap {";".join(f"{a},{b}" for a, b in gap)} eaten)' if gap else '') + \
-                (f' (back from {stations[i][0]})' if not T['front'] else '') + T['tag']
+            where = f'the queen on {qsq}' if qsq else 'the queen gone on'
+            tg = T['tag']
             GUARD.extend(T['guard'])
-            # a pushed pawn that attacks the queen: its side answers at once
-            hit = any(v == ('P' if side == 'b' else 'p') and qsq in pawn_hits(d, v) for d, v in extra.items())
-            if not hit:
-                GROUP[0] = f'{name}, {stn}: the queen on {qsq} is safe{tg}'
-                add(Not(can_capture(o, other, qsq)))
-                for wsq in watchers:
-                    ow = dict(o)
-                    ow[wsq] = 'Q' if side == 'b' else 'q'
-                    add(Not(can_capture(ow, other, qsq)), f'watched from {wsq}')
-                GROUP[0] = f'{name}, {stn}: the queen on {qsq}, the other side still{tg}'
+            hit = qsq is not None and any(v == opawn and qsq in {(d[0] - 1, d[1] + ody), (d[0] + 1, d[1] + ody)}
+                                          for d, v in extra.items())
+            if hit:
+                # the queen must go on at once: to the next station, or on down its line
+                GROUP[0] = f'{name}, {stn}: {where} goes on when a push attacks it{tg}'
+                onto = nxt or (L['rest'][0] if L['rest'] else None)
+                if onto:
+                    can(o, me, qsq, onto)
+            else:
+                if qsq is not None:
+                    GROUP[0] = f'{name}, {stn}: {where} is safe{tg}'
+                    add(Not(can_capture(o, other, qsq)))
+                    for wsq in watchers:
+                        ow = dict(o)
+                        ow[wsq] = 'Q' if side == 'b' else 'q'
+                        add(Not(can_capture(ow, other, qsq)), f'watched from {wsq}')
+                GROUP[0] = f'{name}, {stn}: {where}, the other side still{tg}'
                 quiet_only(o, other, {p0} if (other == 'w' and st is UNSET) else set(), vacated, pawns_only=True)
-            GROUP[0] = f'{name}, {stn}: the queen on {qsq} runs on or is lost{tg}'
-            # (unset, White's flip pawn may still push; the queen may take a piece on the gap, or one
-            # that has pushed in)
-            ex = ({nxt} if nkind == 'del' else set()) | set(gaps) | {d for d, v in extra.items() if v != '.'} \
-                | set(L['beyond'])
-            quiet_only(o, me, {qsq} | ({p0} if (me == 'w' and st is UNSET) else set()), vacated,
-                       exempt=ex, lose_ok={qsq: qch}, pawns_only=True)
-            for (f, t), e in groups(o, me).items():
-                if t in ex and f != qsq:
-                    add(Not(And(e, is_opp(o, me, t))), f'{f}x{t}')
-            if nxt and T['front'] and not hit:
-                can(o, me, qsq, nxt)
-            # a quiet move off the leg loses the queen, unless it goes to the other queen's home or
-            # to a square the other queen guards from home: a square that only the other queen's
-            # leaving has made safe, inside the controller (a released queen's extra moves)
-            guarded_ = groups(st, other)
-            for (f, t), e in groups(o, me).items():
-                # (rest squares away from the window stand for the line's run on through plain wall,
-                # where it is lost by construction; at the board's edge it is not. Next to the
-                # window, the pawns that would take there may be z3's to place, so those count)
-                if f == qsq and t not in ok and t != nxt and t != ohome and not far_rest(L, t):
-                    after = dict(o)
-                    after[qsq], after[t] = '.', qch
-                    freed = guarded_.get((ohome, t), False)
-                    add(Implies(And(e, Gd.mk(Gd.empty(t, o))), Or(can_capture(after, other, t), freed)), f'{qsq}-{t}')
+            GROUP[0] = f'{name}, {stn}: {where}, its own side still{tg}'
+            if qsq is None:
+                quiet_only(o, me, {p0} if (me == 'w' and st is UNSET) else set(), vacated, pawns_only=True)
+            else:
+                # (unset, White's flip pawn may still push; the queen may take the next delay piece,
+                # a piece of the gap, or one on its line past the window)
+                ex = ({nxt} if nkind == 'del' else set()) | set(gaps) | set(L['beyond'])
+                quiet_only(o, me, {qsq} | ({p0} if (me == 'w' and st is UNSET) else set()), vacated,
+                           exempt=ex, lose_ok={qsq: qch}, pawns_only=True)
+                for (f, t), e in groups(o, me).items():
+                    if t in ex and f != qsq:
+                        add(Not(And(e, is_opp(o, me, t))), f'{f}x{t}')
+                GROUP[0] = f'{name}, {stn}: {where} runs on or is lost{tg}'
+                if nxt and not extra:
+                    can(o, me, qsq, nxt)
+                # a quiet move off the leg loses the queen, unless it goes back to a square it has
+                # stood on, to the other queen's home, or to a square the other queen guards from
+                # home (a released queen's extra moves, inside the controller)
+                guarded_ = groups(st, other)
+                for (f, t), e in groups(o, me).items():
+                    # (rest squares away from the window stand for the line's run on through plain
+                    # wall, where it is lost by construction; at the board's edge it is not. Next to
+                    # the window, the pawns that would take there may be z3's to place, so those count)
+                    if f == qsq and t not in ok and t != nxt and t != ohome and not far_rest(L, t):
+                        after = dict(o)
+                        after[qsq], after[t] = '.', qch
+                        freed = guarded_.get((ohome, t), False)
+                        add(Implies(And(e, Gd.mk(Gd.empty(t, o))), Or(can_capture(after, other, t), freed)), f'{qsq}-{t}')
             for _ in T['guard']:
                 GUARD.pop()
-            # the next positions: a pawn pushes into an emptied square, or the queen takes it
-            if T['depth'] < 2:
+            if T['depth'] < PUSHES:
                 for d in sorted(empty_now):
-                    for u, ch in pushers(d, gone, qsq):
-                        if u in extra:
-                            continue
-                        g = T['guard'] + [Gd.is_(Gd.content(u, {}), [CODE[ch]])]
-                        todo.append(dict(T, gone=gone + [u], extra={**extra, d: ch}, guard=g,
-                                         tag=T['tag'] + f' (a pawn pushed {u}-{d})', depth=T['depth'] + 1))
-            for d, v in extra.items():
-                if v == '.' or (v == 'P') == (side == 'w'):
-                    continue
-                # (the queen takes back a pawn of the other side; it can if it attacks d)
-                mv = groups(o, me).get((qsq, d))
-                if mv is None:
-                    continue
-                g = T['guard'] + ([] if hit else [mv])
-                rest_extra = {a: b for a, b in extra.items() if a != d}
-                todo.append(dict(T, qsq=d, front=False, gone=[q for q in gone if q != d] + [qsq],
-                                 extra=rest_extra, guard=g, tag=T['tag'] + f' (taken back on {d})'))
+                    u = pushers(d, gone, qsq)
+                    if u is None or u in extra or d in extra:
+                        continue
+                    g = T['guard'] + [Gd.is_(Gd.content(u, {}), [CODE[opawn]])]
+                    todo.append(dict(T, gone=gone + [u] + ([d] if d not in gone else []), extra={**extra, d: opawn},
+                                     guard=g, tag=tg + f' (a pawn pushed {u}-{d})', depth=T['depth'] + 1))
 
 from z3 import Bool as _Bool
 if FINE:

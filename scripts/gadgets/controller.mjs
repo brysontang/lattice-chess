@@ -438,7 +438,7 @@ export function checkControllerParted({ quiet = false, rows = CONTROLLER_PARTED_
   const r = checkMerged(rows, L, { relaxed: true, captures: true, clean: false, channels: false });
   r.answerable = [];
   const stops = runStops(rows, L);
-  // (a clock in `legged` has a leg of its own, which `checkClockLeg` in clock.mjs checks instead)
+  // (a clock in `legged` has a leg of its own, which `exploreClock` in clock.mjs checks instead)
   for (const [k, v] of Object.entries(stops)) if (!v.length && !legged.some(n => k.startsWith(n))) r.push(`no first stop for ${k}`);
   for (const [name, { stop }] of Object.entries(legs)) if (!stops[name].includes(stop)) r.push(`${stop} is not a first stop of ${name}`);
   const SET = { [key(L.p0)]: '.', [key(L.p1)]: 'P' };

@@ -1,8 +1,8 @@
 /**
  * The clocks (docs/PSPACE-PLAN.md, "Clocks"). Once one queen of a merged controller has left,
- * the other steps onto the clock square E and runs its side's clock from there: a diagonal leg
- * out of the controller, with the first pieces of its delay line on it, that runs on into plain
- * wall. Black's clock leaves E up and to the right, White's down and to the right.
+ * the other steps onto the clock square E and runs its side's clock from there: a leg out of the
+ * controller, with the first pieces of its delay line on it, that runs on into plain wall. Black's
+ * clock leaves E upwards, through White's wall; White's leaves it downwards, through Black's.
  *
  *   node scripts/gadgets/clock.mjs     # check the clock legs with the JS engine
  *
@@ -71,97 +71,24 @@ export function clockLeg(L, N, spec) {
 }
 
 /**
- * Engine check of a clock leg, for Black's clock (side 'b') or White's ('w'). Once the other
- * queen has gone, unset or set:
- * - the clock queen on E, and on each station of the leg (a delay piece it has eaten, or a
- *   corner), is safe, also from the other queen standing on one of the squares in
- *   `watchers[state]` (its exit and the stops of its routes);
- * - the other side's pieces stay still, but for quiet moves into squares the queens have left
- *   (and, unset, White's flip pawn);
- * - the clock side moves only its queen (and, unset, White's flip pawn), which goes on to the
- *   next station (taking it, if it is a delay piece), goes back to a station it has passed, to E
- *   or home, goes to the other queen's home or to a square the other queen guards from home (a
- *   released queen's extra moves, inside the controller), or moves where it is lost at once.
- *   Squares it slides past must be lost too. Where the other side's capture can be answered, the
- *   square is listed in `answerable`. Squares of the rest of the leg from index `upTo` on are not
- *   checked (on a gadget's own board the leg runs into its edge there).
- */
-export function checkClockLeg(rows, L, side, leg, { watchers = {}, upTo = Infinity } = {}) {
-  const errs = [];
-  errs.answerable = [];
-  const me = side, other = side === 'b' ? 'w' : 'b';
-  const qch = side === 'b' ? 'q' : 'Q', och = side === 'b' ? 'Q' : 'q';
-  const E = key(L.E), h = key(L.h), c = key(L.c), p0 = key(L.p0), p1 = key(L.p1);
-  const home = side === 'b' ? h : c, otherHome = side === 'b' ? c : h;
-  const moves = (over, turn) => legal(variant(rows, over), turn).map(parseMove);
-  const lostAt = (over, sq, what) => {
-    const b = variant(rows, over);
-    if (cleanCapture(b, other, sq)) return;
-    if (moves(over, other).some(m => m.cap && m.to === sq)) { if (!errs.answerable.includes(sq)) errs.answerable.push(sq); return; }
-    errs.push(`${what} does not lose the queen`);
-  };
-  const far = new Set(leg.rest.slice(upTo));
-  for (const [stn, st] of [['unset', {}], ['set', { [p0]: '.', [p1]: 'P' }]]) {
-    // squares the other queen guards from home: only its leaving has made them safe
-    const freed = new Set([otherHome, ...moves(st, other).filter(m => m.from === otherHome && !m.cap).map(m => m.to)]);
-    const place = (qsq, eaten, wsq = null) => ({
-      ...st, [home]: '.', [otherHome]: '.', ...(wsq ? { [wsq]: och } : {}),
-      ...Object.fromEntries(eaten.map(s => [s, '.'])), [qsq]: qch,
-    });
-    for (let i = -1; i < leg.stations.length; i++) {
-      const qsq = i < 0 ? E : leg.stations[i][0];
-      const passed = leg.stations.slice(0, Math.max(i, 0));
-      const eaten = passed.filter(([, k]) => k === 'del').map(([q]) => q);
-      const o = place(qsq, eaten);
-      const tag = `${side === 'b' ? "Black's" : "White's"} clock, ${stn}, the queen on ${qsq}`;
-      const vacated = [h, c, ...eaten, ...(i >= 0 ? [E] : [])];
-      const [nxt, nkind] = leg.stations[i + 1] ?? [];
-      const ok = new Set([...passed.map(([q]) => q), E, home]);
-      if (moves(o, other).some(m => m.cap && m.to === qsq)) errs.push(`${tag}: not safe`);
-      for (const w of watchers[stn] ?? []) {
-        if (moves(place(qsq, eaten, w), other).some(m => m.cap && m.to === qsq)) errs.push(`${tag}: not safe from the other queen on ${w}`);
-      }
-      for (const m of moves(o, other)) {
-        if (other === 'w' && stn === 'unset' && m.from === p0 && m.to === p1 && !m.cap) continue;
-        if (m.cap || !via(m.from, m.to, vacated)) errs.push(`${tag}: ${other === 'w' ? 'White' : 'Black'} ${m.from}${m.cap ? 'x' : '-'}${m.to}`);
-      }
-      const mine = moves(o, me);
-      if (nxt && !mine.some(m => m.from === qsq && m.to === nxt && m.cap === (nkind === 'del'))) errs.push(`${tag}: cannot go on to ${nxt}`);
-      for (const m of mine) {
-        if (m.from !== qsq) {
-          if (me === 'w' && stn === 'unset' && m.from === p0 && m.to === p1 && !m.cap) continue;
-          if (m.cap || !via(m.from, m.to, vacated)) errs.push(`${tag}: ${m.from}${m.cap ? 'x' : '-'}${m.to}`);
-          continue;
-        }
-        if (m.to === nxt || (!m.cap && (ok.has(m.to) || freed.has(m.to) || far.has(m.to)))) continue;
-        lostAt({ ...o, [qsq]: '.', [m.to]: qch }, m.to, `${tag}: ${m.cap ? 'x' : '-'}${m.to}`);
-      }
-    }
-  }
-  return errs;
-}
-
-/**
- * Every position a clock can reach, explored. From the clock queen on E with the other queen
- * gone (set only for Black's clock: C only leaves a set controller), either side may make, in any
- * order (the other may be passing elsewhere on the board):
- * - a move of the clock queen on to the next station of the leg, back to a square it has stood on
- *   (E, a station it has passed, a square of the gap), or a capture on a square of `gaps`, the
- *   pieces it can take for free (docs/PSPACE-PLAN.md, "Clocks");
- * - a capture by the clock queen of a pawn that has pushed onto a square it has stood on;
- * - a pawn's quiet move into or through a square that has been emptied (a square that is not
- *   empty with both queens at home), such as a push into the gap: a waiting move, which the clock
- *   queen can answer with its own. A piece could wait again and again, so no other piece may move.
- * In every position reached, the clock queen is safe, also from the other queen standing on one of
- * `watchers[state]`, and cannot take it there but where it is lost; neither side can capture but
- * as above; the clock queen can go on along the leg from the last station it has passed; and every
- * other move of the clock queen loses it at once, goes home or to a square the other queen guards
- * from home (a released queen's extra moves, inside the controller, `checkControllerV`'s), or runs
- * on into the leg's rest from index `upTo` on. The one exception: a push may attack the clock
- * queen. Its side must answer at once, and must have an answer that leads to a position as above
- * (usually it takes the pawn back); answers that leave the queen attacked are its own loss.
- * Returns the errors, with `answerable` (squares where the other side's capture can be answered)
- * and `positions` (how many were explored).
+ * The clock's progress, explored. From the clock queen on E with the other queen gone (set only
+ * for Black's clock: C only leaves a set controller), the queen goes on station by station, then
+ * on down the rest of its line (off the board here: gone on). Meanwhile the other side may push
+ * pawns into squares that have been emptied (a square that is not empty with both queens at
+ * home), in any order and as often as it can; those positions are followed too. In every position:
+ * - the clock queen is safe, also from the other queen standing on one of `watchers[state]` (and
+ *   so cannot take it there: two queens see each other alike); but where a push attacks it, its
+ *   side moves next;
+ * - it can go on: take the next delay piece, stop on the next corner, or slide on into the rest;
+ * - the other side has no capture and no other move;
+ * - the clock side moves only its queen and pawns that push into emptied squares (and, unset,
+ *   White's flip pawn). The queen's other moves lose it at once, unless they go back to a square
+ *   it has stood on or home, take a piece of `gaps`, go to a square the other queen guarded from
+ *   home (a released queen's extra moves, inside the controller, `checkControllerV`'s), or run on
+ *   into the leg's rest from index `upTo` on. Those only cost the clock side tempo, so they are not
+ *   followed (docs/PSPACE-PLAN.md, "Clocks").
+ * Returns the errors, with `answerable` (squares where the other side's capture of the queen can
+ * be answered), `positions` (how many were explored) and `path` (the moves to the first error).
  */
 export function exploreClock(rows, L, side, leg, { watchers = {}, gaps = [], upTo = Infinity, states = side === 'b' ? ['set'] : ['unset', 'set'], maxPositions = 20000 } = {}) {
   const errs = [];
@@ -181,9 +108,11 @@ export function exploreClock(rows, L, side, leg, { watchers = {}, gaps = [], upT
   const at = (b, s) => { const [x, y] = sqOf(s); return b[N - 1 - y][x]; };
   const apply = (b, m) => variant(b, { [m.from]: '.', [m.to]: at(b, m.from) });
   const far = new Set(leg.rest.slice(upTo));
+  const n = leg.stations.length;
   const name = side === 'b' ? "Black's clock" : "White's clock", oname = other === 'w' ? 'White' : 'Black';
   for (const stn of states) {
     const base = variant(rows, stn === 'set' ? { [p0]: '.', [p1]: 'P' } : {});
+    // squares the other queen guards from home: only its leaving has made them safe
     const freed = new Set([otherHome, ...legal(base, other).map(parseMove).filter(m => m.from === otherHome && !m.cap).map(m => m.to)]);
     const flip = (who, m) => who === 'w' && stn === 'unset' && m.from === p0 && m.to === p1 && !m.cap;
     const vacatedOf = (b) => {
@@ -191,72 +120,70 @@ export function exploreClock(rows, L, side, leg, { watchers = {}, gaps = [], upT
       for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (base[N - 1 - y][x] !== '.' && b[N - 1 - y][x] === '.') out.push(`${x},${y}`);
       return out;
     };
+    const attacked = (b, qsq) => qsq !== null && legal(b, other).some(r => r.endsWith(`x${qsq}`));
+    // i: 0 the queen on E, k on the k-th station, n + 1 gone on; answer: a push has just attacked
+    // the queen, and its side moves next
     const seen = new Set(), queue = [];
     let cur = [];
-    // (answer: the clock queen is attacked after the other side's move, and its side moves next)
-    const visit = (b, qsq, i, mv = null, answer = false) => {
-      const id = `${b.join('')}|${qsq}|${i}|${answer}`;
-      if (!seen.has(id)) { seen.add(id); queue.push([b, qsq, i, mv ? [...cur, mv] : [], answer]); }
+    const visit = (b, i, mv, answer = false) => {
+      const id = `${b.join('')}|${i}|${answer}`;
+      if (!seen.has(id)) { seen.add(id); queue.push([b, i, mv ? [...cur, mv] : [], answer]); }
     };
-    const attacked = (b, qsq) => legal(b, other).some(r => r.endsWith(`x${qsq}`));
-    visit(variant(base, { [home]: '.', [otherHome]: '.', [E]: qch }), E, 0);
+    visit(variant(base, { [home]: '.', [otherHome]: '.', [E]: qch }), 0, null);
     while (queue.length) {
       if (seen.size > maxPositions) { note(`${name}, ${stn}: more than ${maxPositions} positions`); break; }
-      const [b, qsq, i, pth, answer] = queue.shift();
+      const [b, i, pth, answer] = queue.shift();
       cur = pth; path = pth;
       errs.positions++;
-      const tag = `${name}, ${stn}, the queen on ${qsq}${i ? ` (${leg.stations[i - 1][0]} passed)` : ''}${answer ? ', attacked' : ''}`;
+      const qsq = i === 0 ? E : i <= n ? leg.stations[i - 1][0] : null;
+      const tag = `${name}, ${stn}, ${qsq ? `the queen on ${qsq}` : 'the queen gone on'}${answer ? ', attacked' : ''}`;
       const vac = vacatedOf(b);
-      const theirs = answer ? [] : legal(b, other).map(parseMove);
-      if (theirs.some(m => m.cap && m.to === qsq)) note(`${tag}: not safe`);
-      for (const w of answer ? [] : watchers[stn] ?? []) {
-        if (at(b, w) !== '.') continue;
-        const bw = variant(b, { [w]: och });
-        if (legal(bw, other).some(m => m.cap && m.to === qsq)) note(`${tag}: not safe from the other queen on ${w}`);
-        if (legal(bw, me).some(m => m.from === qsq && m.cap && m.to === w) && !cleanCapture(variant(bw, { [qsq]: '.', [w]: qch }), other, w))
-          note(`${tag}: takes the other queen on ${w}`);
-      }
-      // a quiet move of a piece other than the clock queen: only a pawn's, into or through a
-      // square that has been emptied, and then explored
+      // any move but the clock queen's: only a pawn's, into a square that has been emptied
       const waiting = (who, m) => {
+        if (flip(who, m)) return null;
         if (m.cap || !via(m.from, m.to, vac)) return `${m.from}${m.cap ? 'x' : '-'}${m.to}`;
         if (!'Pp'.includes(at(b, m.from))) return `${m.from}-${m.to}, a waiting move that can be repeated`;
         return null;
       };
-      for (const m of theirs) {
-        if (m.cap && m.to === qsq) continue;
-        if (flip(other, m)) continue;
-        const bad = waiting(other, m);
-        if (bad) { note(`${tag}: ${oname} ${bad}`); continue; }
-        const after = apply(b, m);
-        visit(after, qsq, i, `${oname[0]}:${m.from}-${m.to}`, attacked(after, qsq));
+      if (!answer) {
+        if (qsq) {
+          if (attacked(b, qsq)) note(`${tag}: not safe`);
+          for (const w of watchers[stn] ?? []) {
+            if (at(b, w) === '.' && attacked(variant(b, { [w]: och }), qsq)) note(`${tag}: not safe from the other queen on ${w}`);
+          }
+        }
+        for (const m of legal(b, other).map(parseMove)) {
+          if (qsq && m.cap && m.to === qsq) continue;
+          const bad = waiting(other, m);
+          if (bad) { note(`${tag}: ${oname} ${bad}`); continue; }
+          if (flip(other, m)) continue;
+          const after = apply(b, m);
+          visit(after, i, `${oname[0]}:${m.from}-${m.to}`, attacked(after, qsq));
+        }
       }
       const mine = legal(b, me).map(parseMove);
-      const [nxt, nkind] = leg.stations[i] ?? [];
-      const last = i === 0 ? E : leg.stations[i - 1][0];
-      if (!answer && nxt && qsq === last && !mine.some(m => m.from === qsq && m.to === nxt && m.cap === (nkind === 'del'))) note(`${tag}: cannot go on to ${nxt}`);
-      const stood = new Set([E, ...leg.stations.slice(0, i).map(([q]) => q), ...gaps]);
-      let answered = false;
       for (const m of mine) {
+        if (m.from === qsq) continue;
+        const bad = waiting(me, m);
+        if (bad) note(`${tag}: ${bad}`);
+      }
+      if (!qsq) continue;
+      // on: to the next station, or (from the last) on down the rest of its line
+      const [onto, kind] = i < n ? leg.stations[i] : [leg.rest[0], 'run'];
+      const forward = (m) => m.from === qsq && m.to === onto && m.cap === (kind === 'del');
+      const fm = mine.find(forward);
+      if (fm) visit(i < n ? apply(b, fm) : variant(b, { [qsq]: '.' }), i + 1, i < n ? `${qch.toUpperCase()}${fm.cap ? 'x' : '-'}${fm.to}` : 'on');
+      else if (onto) note(`${tag}: cannot go on to ${onto}`);
+      const stood = new Set([E, ...leg.stations.slice(0, Math.max(0, i - 1)).map(([q]) => q)]);
+      for (const m of mine) {
+        if (m.from !== qsq || (i < n && forward(m))) continue;
+        // (stopping on the rest of its line is lost but far out, where the line meets plain wall)
+        if (m.cap ? gaps.includes(m.to) : (m.to === home || stood.has(m.to) || freed.has(m.to) || far.has(m.to))) continue;
         const after = apply(b, m);
-        if (answer && attacked(after, m.from === qsq ? m.to : qsq)) continue;   // the queen is lost
-        if (m.from !== qsq) {
-          if (flip(me, m)) { answered = true; continue; }
-          const bad = waiting(me, m);
-          if (bad) { note(`${tag}: ${bad}`); continue; }
-          visit(after, qsq, i, `${me}:${m.from}-${m.to}`);
-          answered = true;
-          continue;
-        }
-        if (m.to === nxt && m.cap === (nkind === 'del')) { visit(after, m.to, i + 1, `Q${m.cap ? 'x' : '-'}${m.to}`); answered = true; continue; }
-        if (!m.cap && (m.to === home || freed.has(m.to) || far.has(m.to))) { answered = true; continue; }
         if (cleanCapture(after, other, m.to)) continue;
         if (legal(after, other).some(r => r.endsWith(`x${m.to}`))) { if (!errs.answerable.includes(m.to)) errs.answerable.push(m.to); continue; }
-        // (a piece on a square the queen has stood on has pushed in there)
-        if (stood.has(m.to)) { visit(after, m.to, i, `Q${m.cap ? 'x' : '-'}${m.to}`); answered = true; continue; }
         note(`${tag}: ${m.cap ? 'x' : '-'}${m.to} does not lose the queen`);
       }
-      if (answer && !answered) note(`${tag}: no answer`);
     }
   }
   return errs;
