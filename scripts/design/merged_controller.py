@@ -42,6 +42,11 @@ through plain wall to the edge of the board, so that z3 puts no cap at their end
 in the window must be empty and lost. White's king then stands in the top left corner.
 --base FILE --window x0,y0,x1,y1 repairs a board found before (FILE holds its rows, as printed):
 every square outside the window keeps its piece, and z3 only fills the window.
+--vturn K (with --partopen): the v leg runs K squares on along its diagonal to a corner, where the
+queen stops, and from there up a file to the edge of the board. The corner must be safe, every
+other square of the leg lost, and from the corner the queen can only go on along the corridor
+(or back down it) or lose itself; there White can only move C, and Black only the queen.
+--p0 x,y puts the flip pawn's square elsewhere than the middle of the board.
     python3 scripts/design/merged_controller.py h c G H ...   (separate clock squares)
     e.g.  python3 scripts/design/merged_controller.py 1,-3 0,-1 2,-3 --channels --margin 3
 """
@@ -59,7 +64,7 @@ def parse(s):
 # A layout is given relative to the flip pawn's square p0 = (0,0), as listed by
 # controller_layouts.py: Q's home h, C's home c and the clock square E. The exits are on the file
 # beside the pawn: eT = (dx,1), eF = (dx,2) with dx = +1 or -1, taken from h's side.
-args = [a for i, a in enumerate(sys.argv[1:], 1) if not a.startswith('--') and sys.argv[i - 1] not in ('--margin', '--fix', '--size', '--runs', '--vdir', '--ndir', '--part', '--partopen', '--base', '--window')]
+args = [a for i, a in enumerate(sys.argv[1:], 1) if not a.startswith('--') and sys.argv[i - 1] not in ('--margin', '--fix', '--size', '--runs', '--vdir', '--ndir', '--part', '--partopen', '--base', '--window', '--vturn', '--p0')]
 RELAXED = '--relaxed' in sys.argv
 CAPTURES = '--captures' in sys.argv
 CLEAN = '--clean' in sys.argv
@@ -70,7 +75,7 @@ rel_H = parse(args[3]) if len(args) > 3 else rel_G
 dx = 1 if rel_h[0] > 0 else -1
 # (--size n: a bigger board, without knights, which are adaptive on boards of 16 and more)
 N = int(sys.argv[sys.argv.index('--size') + 1]) if '--size' in sys.argv else 15
-P0 = (N // 2, N // 2)
+P0 = parse(sys.argv[sys.argv.index('--p0') + 1]) if '--p0' in sys.argv else (N // 2, N // 2)
 at = lambda r: (P0[0] + r[0], P0[1] + r[1])
 p0, p1 = P0, at((0, 1))
 eT, eF, h, c, G, H = at((dx, 1)), at((dx, 2)), at(rel_h), at(rel_c), at(rel_G), at(rel_H)
@@ -100,7 +105,15 @@ if '--partopen' in sys.argv:
             out.append((t[0] + k * d[0], t[1] + k * d[1]))
             k += 1
         return out
-    OPENLEGS = {'n': (NSTOP, ray_to_edge(NSTOP, NLEGDIR)), 'v': (VSTOP, ray_to_edge(VSTOP, VLEGDIR))}
+    VCORNER = None
+    if '--vturn' in sys.argv:
+        # the v leg runs K squares on to a corner, then up a file to the edge of the board
+        K_ = int(sys.argv[sys.argv.index('--vturn') + 1])
+        vdiag = [(VSTOP[0] + k * VLEGDIR[0], VSTOP[1] + k * VLEGDIR[1]) for k in range(1, K_ + 1)]
+        VCORNER = vdiag[-1]
+        OPENLEGS = {'n': (NSTOP, ray_to_edge(NSTOP, NLEGDIR)), 'v': (VSTOP, vdiag + ray_to_edge(VCORNER, (0, 1)))}
+    else:
+        OPENLEGS = {'n': (NSTOP, ray_to_edge(NSTOP, NLEGDIR)), 'v': (VSTOP, ray_to_edge(VSTOP, VLEGDIR))}
     if BASE is None:
         bg[(N - 1, N - 1)] = 'P'
         bg[(0, N - 1)] = 'K'
@@ -481,13 +494,30 @@ if '--runs' in sys.argv:
         def openleg(key_, st):
             t, sqs = OPENLEGS[key_]
             inwin = [q for q in sqs if in_window(q)]
-            return And([Gd.empty(q, {}) for q in inwin] + [can_capture(with_(st, q=q), 'w', q) for q in inwin])
+            return And([Gd.empty(q, {}) for q in inwin] + [can_capture(with_(st, q=q), 'w', q) for q in inwin if q != VCORNER])
         GROUP[0] = 'partopen: the not-v channel stops first where it turns'
         add(Or([b for b, (t, way) in nsel.items() if t == OPENLEGS['n'][0]] or [False]))
         add(openleg('n', UNSET))
         GROUP[0] = 'partopen: the v channel stops first where it goes on'
         add(Or([b for b, (t, way) in vsel.items() if t == OPENLEGS['v'][0]] or [False]))
         add(openleg('v', SET))
+        if VCORNER:
+            # the corner: a stop, where only the queen and C move, and the queen only along its
+            # corridor (on up the file, or back down the diagonal) or where it is lost
+            GROUP[0] = 'vturn: the corner is a stop'
+            route = set(OPENLEGS['v'][1]) | set(between(eT, VSTOP)) | {VSTOP, eT}
+            for cpos in (c, G):
+                o = with_(SET, q=VCORNER, c=cpos)
+                add(Not(can_capture(o, 'w', VCORNER)))
+                for (f, t), e in groups(o, 'w').items():
+                    if f != cpos:
+                        add(Not(e))
+                for (f, t), e in groups(o, 'b').items():
+                    if f != VCORNER:
+                        add(Not(e))
+                    elif t not in route:
+                        after = with_(SET, q=t, c=cpos)
+                        add(Implies(e, can_capture(after, 'w', t)))
     if PART:
         unit = lambda a, b: ((b[0] > a[0]) - (b[0] < a[0]), (b[1] > a[1]) - (b[1] < a[1]))
         GROUP[0] = 'part: the not-v channel turns after its first stop'
