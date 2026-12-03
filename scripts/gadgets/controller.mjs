@@ -429,8 +429,8 @@ export const CONTROLLER_PARTED_LEGS = {
  * queen lost at once (to a capture Black cannot answer) on every square of the two legs, in its
  * channel's state, with C at home or on the clock square.
  */
-export function checkControllerParted({ quiet = false } = {}) {
-  const rows = CONTROLLER_PARTED_ROWS, L = CONTROLLER_PARTED_LAYOUT;
+export function checkControllerParted({ quiet = false, rows = CONTROLLER_PARTED_ROWS } = {}) {
+  const L = CONTROLLER_PARTED_LAYOUT;
   const r = checkMerged(rows, L, { relaxed: true, captures: true, clean: false, channels: false });
   const stops = runStops(rows, L);
   for (const [k, v] of Object.entries(stops)) if (!v.length) r.push(`no first stop for ${k}`);
@@ -448,10 +448,99 @@ export function checkControllerParted({ quiet = false } = {}) {
   return r;
 }
 
+/**
+ * The parted controller with C's channel turned down a file (docs/PSPACE-PLAN.md, "A tiny
+ * instance"), so that it can come into White's region below as the literal channels come into
+ * Black's above. C stops first on (7,7), four squares down its diagonal from p0, and turns there
+ * down the file x = 7, which runs on to the bottom of the board. The file lies six columns left of
+ * White's clock file x = 13 below E, so both can be files of one region. z3 repaired the window
+ * 3..12 x 2..10 of CONTROLLER_PARTED_ROWS in 17 minutes (`merged_controller.py 1,-3 0,-1 2,-3
+ * --relaxed --captures --runs 5 --global --partopen "2,3:0,1;3,3" --cfile -4,-4 --cguard --size 23
+ * --p0 11,11 --base ... --window 3,2,12,10`). It lined the file with white pawns on its left and
+ * black pawns on its right, so a queen of either colour is lost on it, and a white pawn on (6,6)
+ * keeps a black queen that follows C off the turn. (Turning on (9,9) instead is unsat: the file
+ * would cross C's own diagonal from home at (9,8), and nothing can stand on (10,9).)
+ */
+export const CONTROLLER_CFILE_ROWS = [
+  'KPPPPPPPPPPPPPPPPPPPPPP',
+  'PPPPPPPPPPPPPPPPPPPPPPP',
+  'PPPPPPPPPPPPP.PPPPPP.PP',
+  'PPPPPPPPPPPPP.PPRPP.pPP',
+  'PPPBP.PRPPBPP.PPPP.pP.P',
+  'PPPRPBpPRBRBP.PRP.pPp.P',
+  'PPPBP.B.BRRRP.PP.pP.p.P',
+  'PPPBRBPBRRPPP...pPp.P.P',
+  'PPPPPRPRRRRPP...P.P.PBP',
+  'PPPRBBRPBRRP..p.PBRBPPP',
+  'PPPPBRBPPRP..pP.PRRPPPP',
+  'pppPPPRBPPPP.p.pPPRPppp',
+  'ppp.PRBPPP.Q.PpPpBP.ppp',
+  'ppp.PPBP..p...P.P.Ppppp',
+  'ppp.PRPP.prpq.PpPp.pppp',
+  'ppp.PRP.prbpp.pBpPppppp',
+  'ppp.PRP.prpbppPpP.ppppp',
+  'ppppPRP.prpbrppPppppppp',
+  'ppprpPP.prbbrpp.ppbpppp',
+  'ppppppp.pppbrpppppppppp',
+  'ppprpbp.ppb.ppppppppppp',
+  'ppppppppppppppppppppppp',
+  'kpppppppppppppppppppppp',
+];
+
+/** C's channel on CONTROLLER_CFILE_ROWS: the first stop, where it turns, and the file below it. */
+export const CONTROLLER_CFILE_LEG = { stop: '7,7', leg: ['7,6', '7,5', '7,4', '7,3', '7,2'] };
+
+/**
+ * Engine check of CONTROLLER_CFILE_ROWS: everything `checkControllerParted` checks, and once set:
+ * the turn is among C's first stops; C is lost at once on every square of its file, with Q at home
+ * or on E (where White's pawns can take back, the square is listed in `answerable`); on the turn C
+ * is safe, Black can move only Q and White only C, and C only down its file, back up its diagonal
+ * or where it is lost; and once C has gone, a black queen on the turn is lost at once and the
+ * diagonal ends there.
+ */
+export function checkControllerCFile({ quiet = false } = {}) {
+  const rows = CONTROLLER_CFILE_ROWS, L = CONTROLLER_PARTED_LAYOUT, { stop, leg } = CONTROLLER_CFILE_LEG;
+  const r = checkControllerParted({ quiet: true, rows });
+  r.answerable = [];
+  if (!runStops(rows, L).C.includes(stop)) r.push(`${stop} is not a first stop of C`);
+  const SET = { [key(L.p0)]: '.', [key(L.p1)]: 'P' };
+  const cAt = (s, qE) => variant(rows, { ...SET, [key(L.c)]: '.', [s]: 'Q', ...(qE ? { [key(L.h)]: '.', [key(L.E)]: 'q' } : {}) });
+  for (const s of leg) {
+    for (const qE of [false, true]) {
+      const b = cAt(s, qE);
+      if (cleanCapture(b, 'b', s)) continue;
+      if (legal(b, 'b').map(parseMove).some(m => m.cap && m.to === s)) { if (!r.answerable.includes(s)) r.answerable.push(s); }
+      else r.push(`C on ${s} is not lost${qE ? ' with Q on E' : ''}`);
+    }
+  }
+  const [sx, sy] = sqOf(stop), [px, py] = L.p0, d = [Math.sign(sx - px), Math.sign(sy - py)];
+  const back = [];
+  for (let t = [sx - d[0], sy - d[1]]; t[0] >= 0 && t[1] >= 0 && t[0] < rows.length && t[1] < rows.length; t = [t[0] - d[0], t[1] - d[1]]) back.push(key(t));
+  const route = new Set([...leg, ...back]);
+  for (const qE of [false, true]) {
+    const b = cAt(stop, qE), q = qE ? key(L.E) : key(L.h), tag = qE ? ' (Q on E)' : '';
+    const bm = legal(b, 'b').map(parseMove);
+    if (bm.some(m => m.cap && m.to === stop)) r.push(`C on its turn is not safe${tag}`);
+    for (const m of bm) if (m.from !== q) r.push(`C on its turn${tag}: Black ${m.from}-${m.to}`);
+    for (const m of legal(b, 'w').map(parseMove)) {
+      if (m.from !== stop) { r.push(`C on its turn${tag}: White ${m.from}-${m.to}`); continue; }
+      if (!m.cap && route.has(m.to)) continue;
+      if (!legal(variant(b, { [stop]: '.', [m.to]: 'Q' }), 'b').map(parseMove).some(x => x.cap && x.to === m.to)) r.push(`C on its turn${tag}: ${m.from}-${m.to} does not lose it`);
+    }
+  }
+  const g = variant(rows, { ...SET, [key(L.c)]: '.', [key(L.h)]: '.', [stop]: 'q' });
+  if (!cleanCapture(g, 'w', stop)) r.push(`once C has gone, a black queen on ${stop} is not lost`);
+  const past = key([sx + d[0], sy + d[1]]);
+  if (rows[rows.length - 1 - (sy + d[1])][sx + d[0]] === '.') r.push(`the diagonal runs on past the turn to ${past}`);
+  if (!quiet) console.log(r.length ? r.join('\n') : `controller with C's file: every scenario holds; C's file is lost (answerable on ${r.answerable.join(' ')}) and its turn ${stop} is a stop that a black queen cannot take`);
+  return r;
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const ok = check();
   const r = checkController();
   const g = checkControllerGlobal();
   const pr = checkControllerParted();
-  if (!ok || r.length || g.length || pr.length) process.exitCode = 1;
+  const cf = checkControllerCFile();
+  if (!ok || r.length || g.length || pr.length || cf.length) process.exitCode = 1;
 }

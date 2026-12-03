@@ -12,8 +12,9 @@ import { check as checkSwitch } from '../scripts/gadgets/switch.mjs';
 import { checkSize as checkSnakeSize, checkSearch as checkSnakeSearch, startRows as snakeStartRows }
   from '../scripts/gadgets/snake.mjs';
 import { check as checkWalk } from '../scripts/gadgets/walk.mjs';
-import { check as checkController, checkController as checkMergedController, checkControllerGlobal, checkControllerParted, CONTROLLER_ROWS, mirror, legal }
+import { check as checkController, checkController as checkMergedController, checkControllerGlobal, checkControllerParted, checkControllerCFile, CONTROLLER_CFILE_ROWS, CONTROLLER_CFILE_LEG, CONTROLLER_PARTED_LAYOUT, CONTROLLER_ROWS, mirror, legal }
   from '../scripts/gadgets/controller.mjs';
+import { reach } from '../scripts/gadgets/backlash.mjs';
 import { check as checkSegments } from '../scripts/gadgets/segment.mjs';
 import { check as checkCrossings, checkCrossing, buildBoundary, switchDistances, CROSSINGS, buildGrid, checkGrid, checkCorridors } from '../scripts/gadgets/crossing.mjs';
 import { ALTAR, checkAltar } from '../scripts/gadgets/altar.mjs';
@@ -365,6 +366,18 @@ test('PSPACE plan: the controller in the global layout, with every channel isola
 test('PSPACE plan: a controller whose two literal channels part, one up a file and one up its diagonal', () => {
   // in plain wall the two channels cannot run side by side (controller.mjs, CONTROLLER_PARTED_ROWS)
   assert.deepEqual([...checkControllerParted({ quiet: true })], []);
+});
+
+test('PSPACE plan: C turns down a file, which a black queen that follows it cannot reach', () => {
+  // controller.mjs, CONTROLLER_CFILE_ROWS: the parted controller's scenarios, C's turn a proper stop
+  // and its file lost for C, and once C has gone a black queen is lost on the turn
+  const errs = checkControllerCFile({ quiet: true });
+  assert.deepEqual([...errs], []);
+  assert.deepEqual(errs.answerable, ['7,6', '7,5']);
+  // backlash.mjs: Q, once set and C has gone, reaches neither the turn nor any square of the file
+  const L = CONTROLLER_PARTED_LAYOUT, k = ([x, y]) => `${x},${y}`;
+  const r = reach(CONTROLLER_CFILE_ROWS, 'b', k(L.h), { over: { [k(L.c)]: '.', [k(L.p0)]: '.', [k(L.p1)]: 'P' } });
+  for (const s of [CONTROLLER_CFILE_LEG.stop, ...CONTROLLER_CFILE_LEG.leg]) assert.ok(!r.has(s), s);
 });
 
 test('PSPACE plan: with the crossing region on top, the not-v channel comes up its file to its island in 2 moves', () => {
