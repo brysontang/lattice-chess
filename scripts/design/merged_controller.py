@@ -45,7 +45,8 @@ every square outside the window keeps its piece, and z3 only fills the window.
 --vturn K (with --partopen): the v leg runs K squares on along its diagonal to a corner, where the
 queen stops, and from there up a file to the edge of the board. The corner must be safe, every
 other square of the leg lost, and from the corner the queen can only go on along the corridor
-(or back down it) or lose itself; there White can only move C, and Black only the queen.
+(or back down it, into the controller) or lose itself; there White can only move C, and Black
+only the queen.
 --p0 x,y puts the flip pawn's square elsewhere than the middle of the board.
     python3 scripts/design/merged_controller.py h c G H ...   (separate clock squares)
     e.g.  python3 scripts/design/merged_controller.py 1,-3 0,-1 2,-3 --channels --margin 3
@@ -503,9 +504,15 @@ if '--runs' in sys.argv:
         add(openleg('v', SET))
         if VCORNER:
             # the corner: a stop, where only the queen and C move, and the queen only along its
-            # corridor (on up the file, or back down the diagonal) or where it is lost
+            # corridor (on up the file, or back down the diagonal) or where it is lost. Back down
+            # the diagonal runs on past eT through p0 (empty once set) into the controller, as it
+            # does from the first stop already
             GROUP[0] = 'vturn: the corner is a stop'
-            route = set(OPENLEGS['v'][1]) | set(between(eT, VSTOP)) | {VSTOP, eT}
+            back, t_ = [], (eT[0] - VLEGDIR[0], eT[1] - VLEGDIR[1])
+            while 0 <= t_[0] < N and 0 <= t_[1] < N:
+                back.append(t_)
+                t_ = (t_[0] - VLEGDIR[0], t_[1] - VLEGDIR[1])
+            route = set(OPENLEGS['v'][1]) | set(between(eT, VSTOP)) | {VSTOP, eT} | set(back)
             for cpos in (c, G):
                 o = with_(SET, q=VCORNER, c=cpos)
                 add(Not(can_capture(o, 'w', VCORNER)))
