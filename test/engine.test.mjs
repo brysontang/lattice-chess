@@ -21,6 +21,7 @@ import { MATE, MATE2, checkMate } from '../scripts/gadgets/mate.mjs';
 import { check as checkDelays, stretch, checkDelay, DELAY_DOWN } from '../scripts/gadgets/delay.mjs';
 import { compose as composeAttack, checkAttack } from '../scripts/gadgets/attack.mjs';
 import { check as checkFileClause } from '../scripts/gadgets/fileclause.mjs';
+import { buildEntry, checkEntry } from '../scripts/gadgets/entry.mjs';
 import { readFileSync } from 'node:fs';
 import { FIGURES } from '../scripts/figures.mjs';
 
@@ -364,6 +365,15 @@ test('PSPACE plan: the controller in the global layout, with every channel isola
 test('PSPACE plan: a controller whose two literal channels part, one up a file and one up its diagonal', () => {
   // in plain wall the two channels cannot run side by side (controller.mjs, CONTROLLER_PARTED_ROWS)
   assert.deepEqual([...checkControllerParted({ quiet: true })], []);
+});
+
+test('PSPACE plan: with the crossing region on top, the not-v channel comes up its file to its island in 2 moves', () => {
+  // the controller's scenarios hold with the region in place, every square of the route is lost
+  // or a proper stop, and the island and the clause island are stops 2 and 3 moves from eF
+  const errs = checkEntry(buildEntry());
+  assert.deepEqual([...errs], []);
+  assert.equal(errs.info.notV.island, 2);
+  assert.equal(errs.info.notV.clause, 3);
 });
 
 test('PSPACE plan: a crossing region of files and diagonals, with islands as local patches', () => {

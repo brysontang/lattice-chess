@@ -1,22 +1,23 @@
 /**
- * A controller's literal channels on their way to the crossing region (docs/PSPACE-PLAN.md, "A tiny
- * instance", join 3): CONTROLLER_PARTED_ROWS with its not-v channel going on up its file, and its v
- * channel going on up its diagonal to a corner (HOSTILE_TURN) and from there up a file too. A
- * literal cannot come into the region along its own diagonal, so each comes up a file, and the two
- * files here are six columns apart, two files of a region apart.
+ * A controller's literal channels into the crossing region (docs/PSPACE-PLAN.md, "A tiny
+ * instance", join 3). The region (`buildGrid` ending in White's wall, `bottom`) stands on top of
+ * the controller's board, its files six apart, one of them the file a channel comes up. Each
+ * channel's file runs on up into the region to an island on its own literal diagonal, and the
+ * diagonal on to an island on a clause file.
  *
  *   node scripts/gadgets/entry.mjs     # build it and check it with the JS engine
  *
- * Both routes take the same number of moves from home: the exit, one stop where the channel turns
- * (not-v's first stop, or v's corner), then up the file.
+ * A route from the controller: the exit, one stop where the channel turns into its file, the
+ * island on the literal diagonal, the island on the clause file, then up the clause file. That is
+ * 2 moves from the exit to the literal's island and 3 to the clause island, for every channel.
  */
 import { pathToFileURL } from 'node:url';
 import { CONTROLLER_PARTED_ROWS, CONTROLLER_PARTED_LAYOUT, CONTROLLER_PARTED_LEGS, checkMerged, legal, variant } from './controller.mjs';
-import { HOSTILE_TURN } from './segment.mjs';
-import { queenDistance } from './crossing.mjs';
+import { buildGrid, queenDistance, cleanCapture } from './crossing.mjs';
 
 const key = ([x, y]) => `${x},${y}`;
 const sq = (s) => s.split(',').map(Number);
+const parse = (m) => { const mm = m.match(/^([A-Z])(\d+,\d+)([-x])(\d+,\d+)$/); return { from: mm[2], cap: mm[3] === 'x', to: mm[4] }; };
 
 /** The squares where a gadget's board differs from its plain walls (kings left out). */
 function diff(rows, background) {
@@ -32,107 +33,119 @@ function diff(rows, background) {
 }
 
 /**
- * The controller in the bottom left corner of an N x N board of plain walls (White's above p0's
- * rank, Black's from there down, as on the controller's own board), the v diagonal on from its
- * leg to the corner at (corner, corner) and a file up from there, and the not-v file on up from
- * its leg. The files stop `top` rows below the top edge. By default the corner is twelve columns
- * right of the not-v file. Returns { rows, L, files: { notV, v }, corner, corridor, vRoute, tops }.
+ * The parted controller with its not-v route. `routes` names, for each channel, the state that
+ * opens it, its exit, the stop where it turns into its file, and the file. `channel` lists the
+ * controller's own corridor squares (exits, first stops, legs), where a queen may also go back.
  */
-export function buildEntry({ N = 48, corner = null, top = 3 } = {}) {
-  const L = CONTROLLER_PARTED_LAYOUT, seam = L.p0[1] + 1;
+export const PARTED_ENTRY = {
+  rows: CONTROLLER_PARTED_ROWS,
+  L: CONTROLLER_PARTED_LAYOUT,
+  routes: { notV: { state: 'unset', exit: 'eF', stop: '13,14', x: 13 } },
+  channel: ['12,12', '12,13', '13,13', '13,14', '14,14', '14,15', ...CONTROLLER_PARTED_LEGS.notV.leg, ...CONTROLLER_PARTED_LEGS.v.leg],
+};
+
+/**
+ * The controller in the bottom left corner of an N x N board, Black's wall up to its seam and
+ * White's wall above, and the region on top: files every six columns from c0 (each route's file
+ * among them) starting at row `bottom`, one literal diagonal per route D apart, the lowest y = x + lo
+ * for the first route, and islands where each route's file meets its diagonal and where the
+ * clause file x = clause meets each diagonal. Each route's file runs on down from the region to
+ * its stop. Returns { rows, N, names, isl, cisl, corridors, clash, ctrl }: islands per route, and
+ * the squares where the region would have run into the controller (none, for a usable layout).
+ */
+export function buildEntry(ctrl = PARTED_ENTRY, { N = 96, lo = 40, D = 21, bottom = 24, c0 = 1, clause = 37 } = {}) {
+  const seam = ctrl.L.p0[1] + 1;
+  const names = Object.keys(ctrl.routes);
+  const diags = names.map((_, k) => lo + D * (names.length - 1 - k));
+  const o = Object.fromEntries(names.map((n, k) => [n, diags[names.length - 1 - k]]));
+  const isl = Object.fromEntries(names.map(n => [n, [ctrl.routes[n].x, ctrl.routes[n].x + o[n]]]));
+  const cisl = Object.fromEntries(names.map(n => [n, [clause, clause + o[n]]]));
+  const files = [];
+  for (let a = c0; a < N - 2; a += 6) files.push(a);
+  for (const n of names) if (!files.includes(ctrl.routes[n].x)) throw new Error(`${n}: file ${ctrl.routes[n].x} is not a file of the region`);
+  const grid = buildGrid({ N, files, diags, yb: seam - 1, islands: [...Object.values(isl), ...Object.values(cisl)], bottom });
+  const g = Array.from({ length: N }, (_, y) => [...grid.rows[N - 1 - y]]);
   const plain = (x, y) => (y >= seam ? 'P' : 'p');
-  const g = Array.from({ length: N }, (_, y) => Array.from({ length: N }, (_, x) => plain(x, y)));
-  g[N - 1][N - 1] = 'K';
-  g[0][0] = 'k';
-  // the controller, as it differs from its own plain walls
-  const C = CONTROLLER_PARTED_ROWS;
-  for (const [k, v] of Object.entries(diff(C, plain))) {
+  const clash = [];
+  for (const [k, v] of Object.entries(diff(ctrl.rows, plain))) {
     const [x, y] = sq(k);
+    if (g[y][x] !== plain(x, y)) clash.push(k);
     g[y][x] = v;
   }
-  // the corridors beyond the controller's legs (cut in last, over whatever the gadgets put at
-  // their own corridors' ends)
-  const nLeg = CONTROLLER_PARTED_LEGS.notV.leg.map(sq), vLeg = CONTROLLER_PARTED_LEGS.v.leg.map(sq);
-  const fx = nLeg[0][0], [vx, vy] = vLeg[vLeg.length - 1];
-  corner ??= fx + 12;
-  const notV = [], vdiag = [], vfile = [];
-  for (let y = nLeg[nLeg.length - 1][1] + 1; y <= N - 1 - top; y++) notV.push([fx, y]);
-  for (let t = 1; vx + t < corner; t++) vdiag.push([vx + t, vy + t]);
-  for (let y = corner + (vy - vx) + 1; y <= N - 1 - top; y++) vfile.push([corner, y]);
-  const corridor = [...notV, ...vdiag, [corner, corner], ...vfile];
-  const cs = new Set(corridor.map(key));
-  // the turn's walls around its corner
-  const T = HOSTILE_TURN, TN = T.rows.length;
-  const tc = sq(T.corner), d = [corner - tc[0], corner - tc[1]];
-  const tcorr = new Set(T.corridor);
-  const tbg = (x, y) => {
-    if (tcorr.has(key([x, y]))) return '.';
-    if (tcorr.has(key([x, y + 1]))) return 'B';
-    return y >= 2 ? 'P' : 'p';
-  };
-  for (const [k, v] of Object.entries(diff(T.rows, tbg))) {
-    const [x, y] = sq(k);
-    const X = x + d[0], Y = y + d[1];
-    if (X >= 0 && Y >= 0 && X < N && Y < N) g[Y][X] = v;
+  const cut = [];
+  for (const n of names) {
+    const { stop, x } = ctrl.routes[n];
+    for (let y = sq(stop)[1] + 1; y < bottom; y++) { cut.push(key([x, y])); g[y][x] = '.'; }
   }
-  for (const [x, y] of corridor) g[y][x] = '.';
-  for (const [x, y] of corridor) if (!cs.has(key([x, y - 1])) && g[y - 1][x] === 'P') g[y - 1][x] = 'B';
+  g[N - 1][0] = 'P';           // White's king: away from the file at x = 1
+  g[N - 1][4] = 'K';
   const rows = [];
   for (let y = N - 1; y >= 0; y--) rows.push(g[y].join(''));
-  return {
-    rows, L: CONTROLLER_PARTED_LAYOUT, corner: key([corner, corner]),
-    files: { notV: notV.map(key), v: vfile.map(key) },
-    corridor: corridor.map(key),
-    vRoute: [...CONTROLLER_PARTED_LEGS.v.leg, ...vdiag.map(key), key([corner, corner]), ...vfile.map(key)].filter((s, i, a) => a.indexOf(s) === i),
-    tops: { notV: key(notV[notV.length - 1]), v: key(vfile[vfile.length - 1]) },
-  };
+  const keys = (m) => Object.fromEntries(Object.entries(m).map(([n, s]) => [n, key(s)]));
+  return { rows, N, names, isl: keys(isl), cisl: keys(cisl), corridors: new Set([...grid.corridors, ...cut, ...(ctrl.channel ?? [])]), clash, ctrl };
 }
 
 /**
- * Engine check: the controller's scenarios hold in place; once Q has left (and C stands on the
- * clock square, as it does then) a black queen is lost at once on every square of its channel
- * beyond the controller but the corner; at the corner it is safe, White can only move C, and the
- * queen can only go on along its channel (up the file, or back down the diagonal, which only costs
- * it time and is what Fraenkel and Lichtenstein's one-way switch forbids) or capture where it is
- * taken at once; and from its exit each channel's queen reaches the top of its file in 2 moves (one
- * stop where the channel turns, then up the file), in the state that frees that exit.
+ * A black queen on each of `route`, in state `st` with Q gone from home and C on the clock square:
+ * either lost at once (with `answerable`, also to a capture Black can answer, as where a file
+ * passes a seam of the region), or a proper stop: safe, White can only move C or the flip pawn,
+ * and Black only the queen, along the corridors or where it is lost at once.
  */
-export function checkEntry(E = buildEntry()) {
-  const { rows, L } = E;
+export function checkRoute(rows, L, st, route, corridors, { answerable = true } = {}) {
   const errs = [];
-  const r = checkMerged(rows, L, { relaxed: true, captures: true, clean: false, channels: false });
-  errs.push(...r.map(e => `controller: ${e}`));
-  const h = key(L.h), c = key(L.c), Ek = key(L.E);
-  const SET = { [key(L.p0)]: '.', [key(L.p1)]: 'P' };
-  const away = (st, s) => variant(rows, { ...st, [h]: '.', [c]: '.', [Ek]: 'Q', [s]: 'q' });
-  const parse = (m) => { const mm = m.match(/^([A-Z])(\d+,\d+)([-x])(\d+,\d+)$/); return { from: mm[2], cap: mm[3] === 'x', to: mm[4] }; };
-  const routes = { v: [SET, E.vRoute], notV: [{}, E.files.notV] };
-  for (const [name, [st, sqs]] of Object.entries(routes)) {
-    const line = new Set(sqs);
-    for (const s of sqs) {
-      const r1 = away(st, s);
-      const takes = legal(r1, 'w').map(parse).filter(m => m.to === s);
-      if (s !== E.corner) {
-        if (!takes.length) errs.push(`${name}: a queen on ${s} is not lost`);
-        continue;
-      }
-      if (takes.length) errs.push(`${name}: the corner ${s} is not safe`);
-      for (const m of legal(r1, 'w').map(parse)) if (m.from !== Ek) errs.push(`${name}, queen on the corner: White ${m.from}-${m.to}`);
-      for (const m of legal(r1, 'b').map(parse)) {
-        if (m.from !== s) { errs.push(`${name}, queen on the corner: Black ${m.from}-${m.to}`); continue; }
-        const [sx, sy] = sq(s), [tx, ty] = sq(m.to);
-        const alongV = tx - sx === ty - sy;                          // back down the diagonal
-        if ((line.has(m.to) || (alongV && tx < sx)) && !m.cap) continue;
-        const r2 = variant(r1, { [s]: '.', [m.to]: 'q' });
-        if (!legal(r2, 'w').map(parse).some(w => w.to === m.to)) errs.push(`${name}, queen on the corner: ${m.cap ? 'its capture on' : 'its move to'} ${m.to} does not lose it`);
-      }
+  const h = key(L.h), c = key(L.c), Ek = key(L.E), F = key(L.p0);
+  const at = (s) => variant(rows, { ...st, [h]: '.', [c]: '.', [Ek]: 'Q', [s]: 'q' });
+  const lostAt = (r, s) => cleanCapture(r, 'w', s) || (answerable && legal(r, 'w').map(parse).some(m => m.to === s));
+  const stops = [], loose = [];
+  for (const s of route) {
+    const r1 = at(s);
+    if (lostAt(r1, s)) { if (!cleanCapture(r1, 'w', s)) loose.push(s); continue; }
+    stops.push(s);
+    for (const m of legal(r1, 'w').map(parse)) if (m.from !== Ek && m.from !== F) errs.push(`queen on ${s}: White ${m.from}-${m.to}`);
+    for (const m of legal(r1, 'b').map(parse)) {
+      if (m.from !== s) { errs.push(`queen on ${s}: Black ${m.from}-${m.to}`); continue; }
+      if (!m.cap && corridors.has(m.to)) continue;
+      if (!lostAt(variant(r1, { [s]: '.', [m.to]: 'q' }), m.to)) errs.push(`queen on ${s}: ${m.cap ? 'its capture on' : 'its move to'} ${m.to} does not lose it`);
     }
   }
-  // route lengths from the exits (White passes)
-  const dv = queenDistance(variant(rows, { ...SET, [h]: '.' }), key(L.eT), [E.tops.v], 4);
-  const dn = queenDistance(variant(rows, { [h]: '.' }), key(L.eF), [E.tops.notV], 4);
-  if (dv !== 2) errs.push(`v: from eT to the top of its file takes ${dv} moves, not 2`);
-  if (dn !== 2) errs.push(`not-v: from eF to the top of its file takes ${dn} moves, not 2`);
+  return { errs, stops, loose };
+}
+
+/**
+ * Engine check of a controller with the region on top: the controller's scenarios hold in place
+ * (which also keeps the region's walls still); for each route, every square from its stop up its
+ * file to its island, along its diagonal to the clause island and up the clause file is lost or a
+ * proper stop (`checkRoute`), the islands among the stops; from its exit a queen reaches its island
+ * in 2 moves and its clause island in 3, and every other route's islands only later (in at least 3
+ * and 4). Returns the failures, with `info` per route.
+ */
+export function checkEntry(E = buildEntry()) {
+  const { rows, ctrl, names, N } = E;
+  const L = ctrl.L;
+  const errs = [];
+  if (E.clash.length) errs.push(`the region runs into the controller at ${E.clash.join(' ')}`);
+  errs.push(...checkMerged(rows, L, { relaxed: true, captures: true, clean: false }).map(e => `controller: ${e}`));
+  const SET = { [key(L.p0)]: '.', [key(L.p1)]: 'P' };
+  errs.info = {};
+  for (const n of names) {
+    const R = ctrl.routes[n], st = R.state === 'set' ? SET : {};
+    const [ix, iy] = sq(E.isl[n]), [cx, cy] = sq(E.cisl[n]);
+    const route = [];
+    for (let y = sq(R.stop)[1] + 1; y <= iy; y++) route.push(key([R.x, y]));
+    for (let t = 1; ix + t <= cx; t++) route.push(key([ix + t, iy + t]));
+    for (let y = cy + 1; y <= N - 2; y++) route.push(key([cx, y]));
+    const r = checkRoute(rows, L, st, route, E.corridors);
+    errs.push(...r.errs.map(e => `${n}: ${e}`));
+    for (const s of [E.isl[n], E.cisl[n]]) if (!r.stops.includes(s)) errs.push(`${n}: the island ${s} is no stop`);
+    const away = variant(rows, { ...st, [key(L.h)]: '.', [key(L.c)]: '.', [key(L.E)]: 'Q' });
+    const d = (from, to, max = 6) => queenDistance(away, from, [to], max);
+    const ex = key(L[R.exit]);
+    const info = { stops: r.stops, answerable: r.loose, island: d(ex, E.isl[n]), clause: d(ex, E.cisl[n]), others: names.filter(m => m !== n).map(m => [m, d(ex, E.isl[m]), d(ex, E.cisl[m])]) };
+    errs.info[n] = info;
+    if (info.island !== 2) errs.push(`${n}: from ${ex} to its island takes ${info.island} moves, not 2`);
+    if (info.clause !== 3) errs.push(`${n}: from ${ex} to its clause island takes ${info.clause} moves, not 3`);
+    for (const [m, a, b] of info.others) if (a < 3 || b < 4) errs.push(`${n}: from ${ex}, ${m}'s islands take only ${a} and ${b} moves`);
+  }
   return errs;
 }
 
@@ -141,7 +154,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (process.argv[2] === '--show') console.log(E.rows.join('\n'));
   else {
     const errs = checkEntry(E);
-    console.log(errs.length ? `FAIL entry\n  ${errs.join('\n  ')}` : 'OK   entry: the controller holds in place, both channels are lost but at the corner, and each reaches the top of its file in 2 moves from its exit');
+    for (const [n, i] of Object.entries(errs.info)) console.log(`${n}: stops ${i.stops.join(' ')}; answerable ${i.answerable.join(' ') || 'none'}; ${i.island} moves to its island, ${i.clause} to its clause island`);
+    console.log(errs.length ? `FAIL entry (${E.N} x ${E.N})\n  ${errs.join('\n  ')}` : `OK   entry (${E.N} x ${E.N}): the controller holds with the region on top, and each route reaches its island in 2 moves from its exit and its clause island in 3`);
     if (errs.length) process.exitCode = 1;
   }
 }
