@@ -11,6 +11,7 @@ Machine-checked already:
 | QBF → short $G_3$ games (Theorem D, step 1) | `lean/LatticeChess/G3.lean` |
 | Ruling out "set a variable both ways" keeps the value; every term then has three literals or more | `lean/LatticeChess/G3Pairs.lean` |
 | Clause terms with White's falsifiers negative keep the value; every term then needs at most two set variables | `lean/LatticeChess/G3Neg.lean` |
+| Copying each universal variable keeps the QBF's value and leaves one of Black's literals a clause; so every QBF has an encoding with two set variables a term | `lean/LatticeChess/G3Copy.lean` |
 | Fifty-move padding (Theorem D, step 4) | `lean/LatticeChess/ForcedWins.lean` |
 | Walls are stuck, at every size | `Walls.lean`, `RaceFamily.lean` |
 | Queen races of every length (timing) | `RaceFamily.lean` |
@@ -418,6 +419,8 @@ So the board holds six controllers: White's for a₀, b₀ and z, Black's for c�
      - two clauses say y'_j ↔ y_j;
      - y'_j replaces y_j everywhere else;
      - a dummy universal variable after each copy keeps the alternation.
+
+     [`G3Copy.lean`](../lean/LatticeChess/G3Copy.lean) proves that the rewrite keeps the QBF's value (`qbf_copy`) and leaves at most one literal of Black's variables in each clause (`copyCNF_oneY`). With the previous change, every QBF has a G₃ encoding with exactly its value, in the set-only game too, whose every term needs at most two set variables (`encodeCopy_correct`, `encodeCopy_set_le_two`). The game takes 2n rounds instead of n.
 
    The tiny instance needs only the first two, since each of its clauses has one literal of y₀. Its clause terms become z ∧ ¬a₀ ∧ d₀ and z ∧ ¬a₀ ∧ c₀. Redesigning the controller instead would mean moving C's exit away from p0, which the pawn's geometry puts next to eT. The races, with the detour, the gates and this rule, still need checking. One way is an abstract model of controllers, queens and clocks, small enough to search exhaustively.
 4. **Clocks.** From each clock square E a channel to the enemy king: White's down through White's region, Black's up through Black's, each with a delay line. Crossing the region as one more file does not work: z3 finds that a file can neither join the coup-de-grace channel nor turn into a diagonal that could.
