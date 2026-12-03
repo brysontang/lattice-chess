@@ -12,7 +12,9 @@ and need Python 3 with `pip install z3-solver`. The JS engine and `npm test` do 
 - `merged_controller.py`: the walls of a merged controller for one of those layouts; `--channels`
   also leaves room for the literal channels, the detour and both clocks to leave it, and
   `--runs K --global` makes each channel leave in a straight run (`--vdir`, `--ndir` fix the
-  directions of Q's two channels).
+  directions of Q's two channels). `--bclock` and `--wclock` give a clock a leg from the clock
+  square, with the first pieces of its delay line, and `--bgap`, `--wgap` list the pieces its
+  queen may take for free (`scripts/gadgets/clock.mjs` checks a leg with the engine).
 - `half_controller.py`: a record of a failed design, a clock queen with only its clock move.
 - `crossing.py`: the walls of a channel crossing, an island or a through-crossing, in Black's own
   wall or (`--hostile`) in White's wall as Fraenkel and Lichtenstein's corridors run
