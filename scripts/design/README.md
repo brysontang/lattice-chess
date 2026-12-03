@@ -19,6 +19,8 @@ and need Python 3 with `pip install z3-solver`. The JS engine and `npm test` do 
   (`scripts/gadgets/crossing.mjs`).
 - `grid_patch.py`: a local patch of walls around one crossing of a whole crossing region (the
   island patch of `buildGrid` in `crossing.mjs`); the region is read from a JSON file of rows.
+  `--gate` also keeps a white queen coming up the file from passing the island (`ISLAND_GATE` in
+  `entry.mjs`, found with `--gate --answerable` on the staircase layout).
 - `altar.py`: the walls of an altar, where a clause's queens take a white pawn and are taken back
   by a line of white pieces, for any directions of the corridor, its exit and the line
   (`scripts/gadgets/altar.mjs`).

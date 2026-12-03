@@ -6,6 +6,7 @@
  * cannot take it at once, and returns every square it reaches with its shortest route.
  *
  *   node scripts/gadgets/backlash.mjs     # C on the parted controller, and on the region stacked on it;
+ *                                         # C on the staircase layouts with their gates;
  *                                         # blocking on the controller with both turns
  *
  * `blocking` (docs/PSPACE-PLAN.md, "Blocking"): once set, a queen standing on its exit shuts the
@@ -13,7 +14,7 @@
  */
 import { pathToFileURL } from 'node:url';
 import { CONTROLLER_PARTED_ROWS, CONTROLLER_PARTED_LAYOUT, CONTROLLER_PARTED_LEGS, CONTROLLER_V_ROWS, CONTROLLER_V_LEGS, legal, variant } from './controller.mjs';
-import { buildEntry } from './entry.mjs';
+import { buildEntry, PARTED_ENTRY, V_ENTRY, CONSTANT_ENTRY } from './entry.mjs';
 
 const key = ([x, y]) => `${x},${y}`;
 const parse = (m) => { const mm = m.match(/^([A-Z])(\d+,\d+)([-x])(\d+,\d+)$/); return { from: mm[2], cap: mm[3] === 'x', to: mm[4] }; };
@@ -72,6 +73,30 @@ export function cAfterQ() {
   return out;
 }
 
+/**
+ * C (White's queen) once Q has gone, on a controller with the region on top (`E` from `buildEntry`),
+ * unset and (unless the controller is a constant) set: how many squares of the region it reaches,
+ * its shortest route to each route's island and clause island (null for never), and the captures it
+ * could make from a square it reaches without being taken back at once (`safeCaptures`).
+ */
+export function cOnEntry(E) {
+  const L = E.ctrl.L, out = {};
+  const states = [['unset', {}], ...(E.ctrl.constant ? [] : [['set', { [key(L.p0)]: '.', [key(L.p1)]: 'P' }]])];
+  for (const [name, st] of states) {
+    const over = { [key(L.h)]: '.', ...st };
+    const r = reach(E.rows, 'w', key(L.c), { over });
+    const region = [...r.keys()].filter(s => +s.split(',')[1] >= E.bottom);
+    const base = variant(E.rows, { ...over, [key(L.c)]: '.' });
+    const safeCaptures = [];
+    for (const s of region) {
+      for (const m of moves(variant(base, { [s]: 'Q' }), 'w', s)) if (m.cap && !m.lost) safeCaptures.push(`${s}x${m.to}`);
+    }
+    const isl = Object.fromEntries(E.names.map(n => [n, { island: route(r, E.isl[n]), clause: route(r, E.cisl[n]) }]));
+    out[name] = { region: region.length, highest: region.reduce((a, b) => (+b.split(',')[1] > +a.split(',')[1] ? b : a), region[0] ?? null), isl, safeCaptures };
+  }
+  return out;
+}
+
 /** A queen's moves from `from`, each with whether the other side can take it there at once. */
 export function moves(rows, side, from) {
   const Q = side === 'w' ? 'Q' : 'q', other = side === 'w' ? 'b' : 'w';
@@ -107,6 +132,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   for (const st of ['unset', 'set']) console.log(`${st}: C reaches ${o[st].reached.length} of Q's ${o[st].of} corridor squares on the parted controller`);
   const count = (p) => (p ? `${p.length - 1} moves (${p.join(' > ')})` : 'never');
   console.log(`with the region on top: ${o.region.above} squares above the controller, the not-v island in ${count(o.region.island)}, its clause island in ${count(o.region.clause)}`);
+  for (const [label, ctrl] of [['parted', PARTED_ENTRY], ['both turns', V_ENTRY], ['constant', CONSTANT_ENTRY]]) {
+    const c = cOnEntry(buildEntry(ctrl, { stair: true }));
+    for (const [st, v] of Object.entries(c)) {
+      const isl = Object.entries(v.isl).map(([n, w]) => `${n} island ${count(w.island)}, clause island ${count(w.clause)}`).join('; ');
+      console.log(`staircase with gates, ${label}, ${st}: C reaches ${v.region} squares of the region (highest ${v.highest}); ${isl}; safe captures ${v.safeCaptures.join(' ') || 'none'}`);
+    }
+  }
   const b = blocking();
   for (const [k, v] of Object.entries(b.shut)) console.log(`${k}: the other queen at home can only go safely to ${v.join(' ')}`);
   for (const [k, v] of Object.entries(b.kept)) console.log(`${k}: the other queen reaches ${v.join(' ')}`);

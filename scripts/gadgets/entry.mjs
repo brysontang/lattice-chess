@@ -5,10 +5,11 @@
  * channel's file runs on up into the region to an island on its own literal diagonal, and the
  * diagonal on to an island on a clause file.
  *
- *   node scripts/gadgets/entry.mjs [--v | --constant] [--show]   # build it and check it with the JS engine
+ *   node scripts/gadgets/entry.mjs [--v | --constant] [--stair] [--show]   # build it and check it with the JS engine
  *
  * With --v, the controller with both turns and both routes (V_ENTRY); without, the parted
- * controller with its not-v route. --show prints the board instead.
+ * controller with its not-v route. --stair builds the staircase layout, with a gate at each
+ * route's island (`ISLAND_GATE`), and also walks C once Q has gone. --show prints the board instead.
  *
  * A route from the controller: the exit, one stop where the channel turns into its file, the
  * island on the literal diagonal, the island on the clause file, then up the clause file. That is
@@ -76,12 +77,38 @@ export const V_ENTRY = {
 /** The unset constant with the region on top: only its not-v channel comes up (`checkConstant`). */
 export const CONSTANT_ENTRY = { ...V_ENTRY, rows: CONSTANT_ROWS, constant: true, routes: { notV: V_ENTRY.routes.notV } };
 
+/**
+ * The island gate (docs/PSPACE-PLAN.md, "Backlash, measured"): the 7 x 7 window around a route's
+ * island on the staircase layout, where the route's file ends and its diagonal starts, found by z3
+ * (`grid_patch.py --gate --answerable`, margin 3), as [dx, dy, piece] from the island with its
+ * corridor squares left out. The island is a stop for a black queen, the black pawn on (-1, 1)
+ * takes a white queen there, and a white queen on the file below leaves it only where Black takes
+ * it. Rows dy = 3 down to -3, dx = -3 to 3, with _ for the corridors:
+ *   B P B P R P _
+ *   P P p P P _ p
+ *   P . p . _ p P
+ *   P p P _ p p b
+ *   . P p _ p b .
+ *   B . P _ p . p
+ *   R B P _ P b P
+ */
+export const ISLAND_GATE = [[-3, 3, 'B'], [-2, 3, 'P'], [-1, 3, 'B'], [0, 3, 'P'], [1, 3, 'R'], [2, 3, 'P'], [-3, 2, 'P'], [-2, 2, 'P'], [-1, 2, 'p'], [0, 2, 'P'], [1, 2, 'P'], [3, 2, 'p'], [-3, 1, 'P'], [-2, 1, '.'], [-1, 1, 'p'], [0, 1, '.'], [2, 1, 'p'], [3, 1, 'P'], [-3, 0, 'P'], [-2, 0, 'p'], [-1, 0, 'P'], [1, 0, 'p'], [2, 0, 'p'], [3, 0, 'b'], [-3, -1, '.'], [-2, -1, 'P'], [-1, -1, 'p'], [1, -1, 'p'], [2, -1, 'b'], [3, -1, '.'], [-3, -2, 'B'], [-2, -2, '.'], [-1, -2, 'P'], [1, -2, 'p'], [2, -2, '.'], [3, -2, 'p'], [-3, -3, 'R'], [-2, -3, 'B'], [-1, -3, 'P'], [1, -3, 'P'], [2, -3, 'b'], [3, -3, 'P']];
+
+/**
+ * With `stair`, the staircase layout (docs/PSPACE-PLAN.md, "Backlash, measured"): the leftmost
+ * route's diagonal lies highest, and each route's diagonal starts at its island. Left of the
+ * route's file, its diagonal and the band below it become White's wall, so no route's file crosses
+ * another route's diagonal. The file ends at its island: White's wall above it, and where the file
+ * runs on beside the walls of a band (as above a lower route), a white bishop caps the wall and the
+ * file above stays a dead end of the region. Each island gets `ISLAND_GATE`.
+ */
 export function buildEntry(ctrl = PARTED_ENTRY, opts = {}) {
-  const { N = 96, lo = 40, D = 21, bottom = 24, c0 = 1, clause = 37 } = { ...ctrl.opts, ...opts };
+  const { N = 96, lo = 40, D = 21, bottom = 24, c0 = 1, clause = 37, stair = false } = { ...ctrl.opts, ...opts };
   const seam = ctrl.L.p0[1] + 1;
   const names = Object.keys(ctrl.routes);
   const diags = names.map((_, k) => lo + D * (names.length - 1 - k));
-  const o = Object.fromEntries(names.map((n, k) => [n, diags[names.length - 1 - k]]));
+  const order = stair ? [...names].sort((a, b) => ctrl.routes[a].x - ctrl.routes[b].x) : [...names].reverse();
+  const o = Object.fromEntries(order.map((n, k) => [n, diags[k]]));
   const isl = Object.fromEntries(names.map(n => [n, [ctrl.routes[n].x, ctrl.routes[n].x + o[n]]]));
   const cisl = Object.fromEntries(names.map(n => [n, [clause, clause + o[n]]]));
   const files = [];
@@ -101,12 +128,37 @@ export function buildEntry(ctrl = PARTED_ENTRY, opts = {}) {
     const { stop, x } = ctrl.routes[n];
     for (let y = sq(stop)[1] + 1; y < bottom; y++) { cut.push(key([x, y])); g[y][x] = '.'; }
   }
+  const gone = new Set();
+  if (stair) {
+    const fileSet = new Set(files), white = (x, y) => 'PBR'.includes(g[y][x]);
+    for (const n of names) {
+      const a = ctrl.routes[n].x, j = diags.indexOf(o[n]);
+      for (let y = bottom; y <= N - 2; y++) {
+        for (let x = 0; x < a; x++) {
+          const t = y - x;
+          if (fileSet.has(x) || t > o[n] || (j < diags.length - 1 && t <= diags[j + 1])) continue;
+          if (t === o[n]) gone.add(key([x, y]));
+          g[y][x] = 'P';
+        }
+      }
+    }
+    for (const n of names) {
+      const a = ctrl.routes[n].x, h = isl[n][1];
+      let top = h + 4;
+      while (top <= N - 2 && white(a - 1, top) && white(a + 1, top)) top++;
+      const cap = top > N - 2 ? N - 1 : top - 2;
+      if (cap < h + 4) throw new Error(`${n}: no room for White's wall above the island ${key(isl[n])}`);
+      for (let y = h + 1; y <= Math.min(cap, N - 2); y++) { gone.add(key([a, y])); g[y][a] = y === cap ? 'B' : 'P'; }
+      for (const [dx, dy, c] of ISLAND_GATE) g[h + dy][a + dx] = c;
+    }
+  }
   g[N - 1][0] = 'P';           // White's king: away from the file at x = 1
   g[N - 1][4] = 'K';
   const rows = [];
   for (let y = N - 1; y >= 0; y--) rows.push(g[y].join(''));
   const keys = (m) => Object.fromEntries(Object.entries(m).map(([n, s]) => [n, key(s)]));
-  return { rows, N, names, isl: keys(isl), cisl: keys(cisl), corridors: new Set([...grid.corridors, ...cut, ...(ctrl.channel ?? [])]), clash, ctrl };
+  const corridors = new Set([...grid.corridors, ...cut, ...(ctrl.channel ?? [])].filter(s => !gone.has(s)));
+  return { rows, N, bottom, names, isl: keys(isl), cisl: keys(cisl), corridors, clash, ctrl };
 }
 
 /**
@@ -174,7 +226,7 @@ export function checkEntry(E = buildEntry()) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const E = buildEntry(process.argv.includes('--constant') ? CONSTANT_ENTRY : process.argv.includes('--v') ? V_ENTRY : PARTED_ENTRY);
+  const E = buildEntry(process.argv.includes('--constant') ? CONSTANT_ENTRY : process.argv.includes('--v') ? V_ENTRY : PARTED_ENTRY, { stair: process.argv.includes('--stair') });
   if (process.argv.includes('--show')) console.log(E.rows.join('\n'));
   else {
     const errs = checkEntry(E);

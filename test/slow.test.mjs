@@ -5,9 +5,31 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { check as checkRegion } from '../scripts/gadgets/region.mjs';
+import { buildEntry, checkEntry, V_ENTRY, CONSTANT_ENTRY } from '../scripts/gadgets/entry.mjs';
+import { cOnEntry } from '../scripts/gadgets/backlash.mjs';
 
 test('PSPACE plan: a crossing region for two clauses, their altars and one coup-de-grace channel: three queens on a clause\'s islands mate in 6 moves', () => {
   // the crossings on the other files are buildGrid's through-crossings (the grid test in engine.test.mjs);
   // `node scripts/gadgets/region.mjs` checks them all
   assert.ok(checkRegion({ quiet: true, all: false }));
+});
+
+test('PSPACE plan: the staircase layout with both routes and with the constant — every island gated, C stops below the not-v island', () => {
+  // the leftmost route's diagonal lies highest: not-v's island (13,78), v's (19,63), whose file is
+  // capped above its island by a bishop; the constant's not-v island (13,57)
+  for (const [ctrl, names, highest, region] of [[V_ENTRY, ['notV', 'v'], '13,74', 41], [CONSTANT_ENTRY, ['notV'], '13,53', 20]]) {
+    const E = buildEntry(ctrl, { stair: true });
+    const errs = checkEntry(E);
+    assert.deepEqual([...errs], []);
+    for (const n of names) {
+      assert.equal(errs.info[n].island, 2, n);
+      assert.equal(errs.info[n].clause, 3, n);
+    }
+    for (const v of Object.values(cOnEntry(E))) {
+      assert.equal(v.region, region);
+      assert.equal(v.highest, highest);
+      for (const n of names) assert.deepEqual([v.isl[n].island, v.isl[n].clause], [null, null], n);
+      assert.deepEqual(v.safeCaptures, []);
+    }
+  }
 });

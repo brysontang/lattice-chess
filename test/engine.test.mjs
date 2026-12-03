@@ -14,7 +14,7 @@ import { checkSize as checkSnakeSize, checkSearch as checkSnakeSearch, startRows
 import { check as checkWalk } from '../scripts/gadgets/walk.mjs';
 import { check as checkController, checkController as checkMergedController, checkControllerGlobal, checkControllerParted, checkControllerCFile, checkControllerV, checkConstant, CONSTANT_ROWS, CONTROLLER_CFILE_ROWS, CONTROLLER_CFILE_LEG, CONTROLLER_PARTED_LAYOUT, CONTROLLER_ROWS, mirror, legal }
   from '../scripts/gadgets/controller.mjs';
-import { reach, blocking } from '../scripts/gadgets/backlash.mjs';
+import { reach, blocking, cOnEntry } from '../scripts/gadgets/backlash.mjs';
 import { attackWins, checkTermRace, cases as termRaceCases } from '../scripts/gadgets/termrace.mjs';
 import { check as checkSegments } from '../scripts/gadgets/segment.mjs';
 import { check as checkCrossings, checkCrossing, buildBoundary, switchDistances, CROSSINGS, buildGrid, checkGrid, checkCorridors } from '../scripts/gadgets/crossing.mjs';
@@ -23,7 +23,7 @@ import { MATE, MATE2, checkMate } from '../scripts/gadgets/mate.mjs';
 import { check as checkDelays, stretch, checkDelay, DELAY_DOWN } from '../scripts/gadgets/delay.mjs';
 import { compose as composeAttack, checkAttack } from '../scripts/gadgets/attack.mjs';
 import { check as checkFileClause } from '../scripts/gadgets/fileclause.mjs';
-import { buildEntry, checkEntry, V_ENTRY, CONSTANT_ENTRY } from '../scripts/gadgets/entry.mjs';
+import { buildEntry, checkEntry, V_ENTRY, CONSTANT_ENTRY, ISLAND_GATE } from '../scripts/gadgets/entry.mjs';
 import { readFileSync } from 'node:fs';
 import { FIGURES } from '../scripts/figures.mjs';
 
@@ -451,6 +451,28 @@ test('PSPACE plan: with the crossing region on top, the not-v channel comes up i
   assert.deepEqual([...errs], []);
   assert.equal(errs.info.notV.island, 2);
   assert.equal(errs.info.notV.clause, 3);
+});
+
+test('PSPACE plan: the staircase layout — the not-v file ends at a gated island, and C following Q stops below it', () => {
+  // entry.mjs, buildEntry with `stair`: the diagonal starts at its island, White's wall below and to
+  // its left, and ISLAND_GATE around the island (z3, grid_patch.py --gate --answerable)
+  const E = buildEntry(undefined, { stair: true });
+  const errs = checkEntry(E);
+  assert.deepEqual([...errs], []);
+  assert.equal(errs.info.notV.island, 2);
+  assert.equal(errs.info.notV.clause, 3);
+  assert.ok(errs.info.notV.stops.includes(E.isl.notV));
+  // the gate: a black pawn above and to the left of the island takes a white queen there
+  assert.ok(ISLAND_GATE.some(([dx, dy, c]) => dx === -1 && dy === 1 && c === 'p'));
+  // backlash.mjs: once Q has gone, C comes up the not-v file no further than (13,49), unset or set;
+  // it reaches neither island and can take nothing without being taken back at once
+  for (const v of Object.values(cOnEntry(E))) {
+    assert.equal(v.region, 24);
+    assert.equal(v.highest, '13,49');
+    assert.equal(v.isl.notV.island, null);
+    assert.equal(v.isl.notV.clause, null);
+    assert.deepEqual(v.safeCaptures, []);
+  }
 });
 
 test('PSPACE plan: a crossing region of files and diagonals, with islands as local patches', () => {
