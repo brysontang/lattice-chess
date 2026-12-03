@@ -533,7 +533,16 @@ So the board holds seven controllers: White's for a₀, b₀ and z, Black's for 
    - a queen on the junction mates, and on the coup de grace's diagonal a queen is lost or mates;
    - from the corner the queen reaches the junction in one move, so the clock mates on its (n + 4)th move.
 
-   With `--routes` it checks the literal routes on the same board as well (`checkEntry`): each still reaches its island in 2 moves from its exit and its clause island in 3. `npm test` checks 4 pieces; `npm run test:slow` checks 9, with the routes.
+   With `--routes` it checks the literal routes on the same board as well (`checkEntry`): each still reaches its island in 2 moves from its exit and its clause island in 3.
+
+   White's clock gets a board of its own (`buildWhiteClockMate`):
+   - the controller on top;
+   - White's route down to its corner and down its file;
+   - under them White's region, with the coup de grace and Black's king at the bottom.
+
+   White's region is Black's kind turned half round with the colours swapped, as `mirror` turns a controller into Black's. It holds no routes of this controller, since its literal diagonals belong to Black's controllers. The board is square and wider than the turned region, which meets the board's plain wall on one side. So in its own frame the region is walled in left of its first file, and that empty file keeps the walls off the checkerboards. Black's leg runs on up to the board's top edge, so that the controller's window meets what it meets on Black's board. The checks are the same, with the region turned back round to be checked as Black's. They pass for 4, 5, 8, 9 and 12 pieces (130 × 130, or 136 × 136).
+
+   Black's clock mates on its (n + 4)th move from home and White's on its (n + 5)th. So 5 and 4 pieces mate on the same move, and so do 9 and 8. `npm test` checks 5 and 4; `npm run test:slow` checks 9 and 8, with the literal routes beside Black's clock.
 5. **White's side.** The mirror image (`mirror`), with the white region below the controllers and the black king at the bottom.
 
 The engine cannot solve a board this size, but it can check every part in place: walls frozen, corridors lost or stops, each controller's scenarios, each route's length, each altar's fight, and the intended play line from the first move to mate.
