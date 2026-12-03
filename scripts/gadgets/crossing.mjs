@@ -342,8 +342,14 @@ export const STRICT = [[2, -3, 'P'], [3, -3, 'B'], [-3, -2, '.'], [1, -2, 'P'], 
  * bishops, as if another diagonal lay `gap` below it, and White's wall from there down to Black's
  * wall at `yb`. Files then start at row `bottom`, on a white bishop, so that corridors can come
  * up into the region from below through White's wall (docs/PSPACE-PLAN.md, "A tiny instance").
+ *
+ * `seamGap[j]`, where given, puts the seam under diagonal j where it would lie if the next
+ * diagonal down were `seamGap[j]` below it: with 21, the seam keeps its usual place under that
+ * diagonal however far below the next one lies, and the White's wall between grows. Returns
+ * { rows, corridors, crossings, seamRow }, where seamRow(x, j) is the seam's row under diagonal j
+ * in the strip of column x.
  */
-export function buildGrid({ N, files, diags, yb, islands = [], strict = [], bottom = null, gap = 21 }) {
+export function buildGrid({ N, files, diags, yb, islands = [], strict = [], bottom = null, gap = 21, seamGap = [] }) {
   const pb = (((diags[diags.length - 1] - 1) % 2) + 2) % 2;
   if (bottom === null) for (const a of files) if ((a + yb) % 2 !== pb) throw new Error(`file ${a}: its cap would touch white pawns (choose yb of the other parity)`);
   const seams = bottom === null ? diags : [...diags, diags[diags.length - 1] - gap];
@@ -361,6 +367,18 @@ export function buildGrid({ N, files, diags, yb, islands = [], strict = [], bott
     }
     return at0(x, y);
   };
+  // the seam under diagonal j in the strip of column x: halfway between the two diagonals'
+  // crossings of this strip, so that it is far from every crossing (all crossings then have the
+  // same surroundings)
+  const seamRow = (x, j) => {
+    const black = (((diags[j] - 1) % 2) + 2) % 2;
+    const i = strip(x), lo = edges[i] + 1, hi = edges[i + 1] - 1;
+    const below = seamGap[j] !== undefined ? diags[j] - seamGap[j] : seams[j + 1];
+    let r = Math.floor((hi + below + 4 + lo + diags[j] - 2) / 2);
+    const edge = fileSet.has(lo - 1) ? lo : hi; // a column beside a file holds pawns in the seam row
+    if ((edge + r) % 2 === black) r++;
+    return r;
+  };
   const at0 = (x, y) => {
     const t = y - x;
     if (diags.includes(t) && y >= yb + 3) return '.';
@@ -369,12 +387,7 @@ export function buildGrid({ N, files, diags, yb, islands = [], strict = [], bott
     const black = (((diags[j] - 1) % 2) + 2) % 2;
     const C = (x + y) % 2 === black ? 'p' : 'P';
     if (j === seams.length - 1) return C;
-    const i = strip(x), lo = edges[i] + 1, hi = edges[i + 1] - 1;
-    // the seam: halfway between the two diagonals' crossings of this strip, so that it is far from
-    // every crossing (all crossings then have the same surroundings)
-    let r = Math.floor((hi + seams[j + 1] + 4 + lo + diags[j] - 2) / 2);
-    const edge = fileSet.has(lo - 1) ? lo : hi; // a column beside a file holds pawns in the seam row
-    if ((edge + r) % 2 === black) r++;
+    const r = seamRow(x, j);
     if (r - 1 <= yb + 1) return C;
     if (y > r) return C;
     if (y === r) return (x + y) % 2 === black ? '.' : 'P';
@@ -406,7 +419,7 @@ export function buildGrid({ N, files, diags, yb, islands = [], strict = [], bott
     const k = key([a, a + o]);
     if (a + o >= yb + 2 && a + o <= N - 2) crossings.push({ X: [a, a + o], kind: isle.has(k) ? 'island' : strictSet.has(k) ? 'strict' : 'through' });
   }
-  return { rows, corridors, crossings };
+  return { rows, corridors, crossings, seamRow };
 }
 
 /**

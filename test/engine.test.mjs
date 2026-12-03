@@ -481,6 +481,10 @@ test('PSPACE plan: the race of one attack — true terms win, false and three-se
   assert.deepEqual([0, 1, 2].map(i => attackWins({ t: 3, lits, first: `launch ${i}` }).win), [true, false, true]);
   // the margin is one move: a clock one move shorter beats the true term
   assert.equal(attackWins({ t: 3, lits, clock: 3 * 3 + 2 }).win, false);
+  // on our board the attack ends in 5 moves, not 3 (the altar's exit turns into a file:
+  // clausemate.mjs), and clocks of kt + 5 moves give the same outcomes
+  assert.deepEqual([...checkTermRace([2, 3, 4], { c: 5 })], []);
+  assert.equal(attackWins({ t: 4, c: 5, lits, clock: 3 * 4 + 4 }).win, false);
 });
 
 test('PSPACE plan: the unset constant — a black pawn on p1 keeps the flip pawn from pushing, and Q leaves by eF', () => {

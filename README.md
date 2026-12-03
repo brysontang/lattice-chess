@@ -101,6 +101,7 @@ npm run crosscheck
 │       ├── clock.mjs         # The clocks' legs out of the controller
 │       ├── clockroute.mjs    # Each clock's route on: a delay line of any length, a corner, a file
 │       ├── clockmate.mjs     # Each clock from E across its region to mate, on one board
+│       ├── clausemate.mjs    # Each clause through its altar, a turn and a file to the clocks' mate
 │       ├── segment.mjs       # Guarded segments: channels, hostile lines, a turn
 │       ├── crossing.mjs      # Channel crossings and whole crossing regions
 │       ├── altar.mjs         # Altars: a clause's queens fight their way past a pawn

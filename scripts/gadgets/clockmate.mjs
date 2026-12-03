@@ -226,7 +226,7 @@ export function checkClockMate(C, { routes = false } = {}) {
  * across at the strict crossings; mate on the junction, and on the coup de grace's diagonal a
  * queen lost or mating; from the corner the junction in one move. `stops` lists the file's stops.
  */
-function checkRegion(rows, after, { Z, file, corr, strict, diagonal, J, K }) {
+export function checkRegion(rows, after, { Z, file, corr, strict, diagonal, J, K }) {
   const N = rows.length, errs = [];
   const all = new Set(corr);
   const at = (b, s) => { const [x, y] = sqOf(s); return b[N - 1 - y][x]; };

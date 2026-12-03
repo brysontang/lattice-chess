@@ -12,11 +12,12 @@
  * `checkEntry`'s "others"). A literal of the attacker's own variable ('same') rides the queen of
  * the controller's own colour, whose only exit is the square its flip pawn uncovers, so that
  * queen cannot leave while the variable is unset. Once all have arrived the attack needs
- * (k − l)t + 3 more moves (delay line, altar, coup de grace), so a true term of l literals mates in
- * kt + 3 moves.
+ * (k − l)t + c more moves (delay line, altar, coup de grace), so a true term of l literals mates in
+ * kt + c moves: c = 3 for Fraenkel and Lichtenstein, 5 on our board (the last capture on A, the
+ * altar's two delay pieces, the turn's corner, the junction; clausemate.mjs).
  *
  * Both queens of a controller guard its clock square E. Once one has left home, the other may step
- * onto E and run its side's clock, which mates in kt + 3 moves counting that step. In a set
+ * onto E and run its side's clock, which mates in kt + c moves counting that step. In a set
  * controller whichever queen first stands on its exit shuts the other in: a defender's queen
  * that gets there before the attacker's has left kills the literal, and releases the attacker's
  * queen onto E. Either side may push its own unset flip pawns (`pushable`), which sets the
@@ -38,8 +39,8 @@ import { pathToFileURL } from 'node:url';
  * along its leg, or into the gap of a controller's clock (docs/PSPACE-PLAN.md, "Clocks"). With
  * `pushes`, its first wait also gives the other side one pass (its pawn push into the gap).
  */
-export function attackWins({ t, k = 3, lits, clock = k * t + 3, first, passes = [0, 0], waits = [0, 0], pushes = true }) {
-  const n = lits.length, tail = (k - n) * t + 3;
+export function attackWins({ t, k = 3, c = 3, lits, clock = k * t + c, first, passes = [0, 0], waits = [0, 0], pushes = true }) {
+  const n = lits.length, tail = (k - n) * t + c;
   const memo = new Map();
   const truth = (i, set) => (set[i] === '1') === lits[i].pos;
   const put = (s, i, c) => s.slice(0, i) + c + s.slice(i + 1);
@@ -130,11 +131,11 @@ export function cases() {
 }
 
 /** Runs every case for each t in `ts`; returns the failures. */
-export function checkTermRace(ts = [2, 3, 4, 8], { passes = [0, 0], waits = [0, 0], pushes = true } = {}) {
+export function checkTermRace(ts = [2, 3, 4, 8], { c = 3, passes = [0, 0], waits = [0, 0], pushes = true } = {}) {
   const errs = [], rows = [];
   for (const [name, lits, want] of cases()) {
     for (const t of ts) {
-      const r = attackWins({ t, lits, passes, waits, pushes });
+      const r = attackWins({ t, c, lits, passes, waits, pushes });
       if (r.win !== want) errs.push(`${name}, t = ${t}: the ${r.win ? 'attacker' : 'defender'} wins`);
       if (t === ts[ts.length - 1]) rows.push(`${name.padEnd(34)} ${r.win ? 'attacker' : 'defender'} wins${r.first ? ` (${r.win ? 'attacker' : 'defender'} starts: ${r.first})` : ''}`);
     }
@@ -150,5 +151,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   // clock queens that wait (back along the leg, or into a controller's gap) change nothing
   const waits = checkTermRace([2, 3, 4], { waits: [3, 3] });
   console.log(waits.length ? `FAIL (waits)\n  ${waits.join('\n  ')}` : 'OK   the same when each clock queen may wait three times, its first wait giving a pawn push');
-  if (errs.length || waits.length) process.exitCode = 1;
+  // our board's attack ends in 5 moves, not 3 (clausemate.mjs): clocks of kt + 5 moves
+  const five = checkTermRace([2, 3, 4], { c: 5, waits: [3, 3] });
+  console.log(five.length ? `FAIL (c = 5)\n  ${five.join('\n  ')}` : 'OK   the same with 5 moves after the queens arrive and clocks of kt + 5');
+  if (errs.length || waits.length || five.length) process.exitCode = 1;
 }

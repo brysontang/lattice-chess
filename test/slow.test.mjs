@@ -8,6 +8,7 @@ import { check as checkRegion } from '../scripts/gadgets/region.mjs';
 import { buildEntry, checkEntry, V_ENTRY, CONSTANT_ENTRY } from '../scripts/gadgets/entry.mjs';
 import { cOnEntry } from '../scripts/gadgets/backlash.mjs';
 import { buildClockMate, buildWhiteClockMate, checkClockMate } from '../scripts/gadgets/clockmate.mjs';
+import { buildClauseMate, checkClauseMate, TWO_CLAUSES_CDG } from '../scripts/gadgets/clausemate.mjs';
 
 test('PSPACE plan: a crossing region for two clauses, their altars and one coup-de-grace channel: three queens on a clause\'s islands mate in 6 moves', () => {
   // the crossings on the other files are buildGrid's through-crossings (the grid test in engine.test.mjs);
@@ -49,4 +50,15 @@ test('PSPACE plan: the clocks to mate with 9 and 8 delay pieces, both on their 1
   assert.deepEqual([...ew], []);
   assert.equal(ew.stops.at(-1), white.J);
   assert.deepEqual([eb.moves, ew.moves], [13, 13]);
+});
+
+test('PSPACE plan: two clauses whose altars\' exits turn up into files to the clocks\' coup de grace: three queens on a clause\'s islands mate in 7 moves', () => {
+  const R = buildClauseMate(TWO_CLAUSES_CDG);
+  assert.equal(R.N, 148);
+  assert.deepEqual([R.A, R.Z, R.J, R.K], [['11,99', '23,111'], ['5,105', '17,117'], ['5,129', '17,141'], '21,145']);
+  const errs = checkClauseMate(R);
+  assert.deepEqual([...errs], []);
+  assert.deepEqual(errs.results.map(r => r.forced), [true, true]);
+  // the stops past each altar: the corner, three in the checkerboard under the coup de grace, the junction
+  assert.deepEqual(errs.results.map(r => r.stops), [['5,105', '5,124', '5,126', '5,128', '5,129'], ['17,117', '17,136', '17,138', '17,140', '17,141']]);
 });
