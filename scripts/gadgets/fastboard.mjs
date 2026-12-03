@@ -118,8 +118,12 @@ const bases = new Map();
  * The board `rows` (top row first, as everywhere in the gadgets) with `turn` to move, as a game
  * with the engine's interface: generateLegalMoves, makeMoveFast, unmakeMoveFast, isInCheck,
  * getStatus, turn, N, kingPos, squares, getPieceObj.
+ * With `scratch`, the game borrows its base's one working board instead of a copy of the whole
+ * board (14 MB at 2644 x 2644): the squares the game last lent it changed are put back. Such a game
+ * is good only until the next scratch load from its base, so it is for answers taken at once
+ * (`legal` in controller.mjs).
  */
-export function fastLoad(rows, turn = 'w') {
+export function fastLoad(rows, turn = 'w', { scratch = false } = {}) {
   const N = rows.length;
   const list = bases.get(N) ?? [];
   let best = null, same = -1;
@@ -137,7 +141,14 @@ export function fastLoad(rows, turn = 'w') {
     list.splice(list.indexOf(best), 1);
     list.unshift(best);
   }
-  const sq = best.sq.slice(), count = best.count.slice();
+  let sq;
+  if (!scratch) sq = best.sq.slice();
+  else {
+    if (!best.work) best.work = best.sq.slice();
+    else if (best.lent) for (const i of best.lent.changed) best.work[i] = best.sq[i];
+    sq = best.work;
+  }
+  const count = best.count.slice();
   const changed = new Set();
   for (let r = 0; r < N; r++) {
     const row = rows[r], brow = best.rows[r];
@@ -152,7 +163,9 @@ export function fastLoad(rows, turn = 'w') {
       changed.add(i);
     }
   }
-  return new FastGame(best, sq, count, changed, turn);
+  const g = new FastGame(best, sq, count, changed, turn);
+  if (scratch) best.lent = g;
+  return g;
 }
 
 export class FastGame {

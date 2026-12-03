@@ -44,7 +44,7 @@ import { ISLAND_GATE, checkRoute } from './entry.mjs';
 import { CDG_CORNER } from './cdg.mjs';
 import { ALTAR_PATCH, ALTAR4_PATCH, ALTAR_DELAY, ALTAR4_DELAY, TURN_PATCH } from './clausemate.mjs';
 import { checkRegion } from './clockmate.mjs';
-import { forcesPasses, passesMove, apply as applyMove } from './altar.mjs';
+import { forcesPasses, passesMove, diffId, apply as applyMove } from './altar.mjs';
 import { load, useEngine } from './race.mjs';
 import { encode } from './qbf-g3.mjs';
 
@@ -511,12 +511,6 @@ export function frames(I) {
 }
 
 /** A position key on a huge board: the squares where `rows` differs from `ref` (rows the moves left alone are the same strings). */
-const diffId = (ref) => (rows) => {
-  const out = [];
-  for (let r = 0; r < rows.length; r++) if (rows[r] !== ref[r]) for (let x = 0; x < rows.length; x++) if (rows[r][x] !== ref[r][x]) out.push(`${x},${r}${rows[r][x]}`);
-  return out.join(' ');
-};
-
 /**
  * In the start position, in each side's frame: only the controllers' pieces move (each inside its
  * window), and neither king is in check.
@@ -777,7 +771,9 @@ export function checkClauses(F, { fight = false, only = null } = {}) {
         const path = new Set([S.A[j], ...S.exit[j], S.Z[j], S.J[j]]);
         const onlyMv = (r, mv) => { const m = parse(mv); return m.to === S.A[j] || (path.has(m.from) && path.has(m.to)); };
         const done = (r) => at_(r, S.J[j]) === 'q';
-        forced = forcesPasses(start, done, nd + 2, t.length + nd + 4, { only: onlyMv, ignore, id: diffId(start) });
+        // the cap: every queen takes on A, and the one that runs on eats every delay piece (a
+        // refilled one included) on its way to the corner and the junction; no line is longer
+        forced = forcesPasses(start, done, nd + 2, t.length + nd + 2, { only: onlyMv, ignore, id: diffId(start) });
         if (!forced) errs.push(`${tag}: ${t.length} queens on its islands do not mate before White has had ${nd + 3} moves elsewhere`);
       }
       errs.info.push(`${tag}: stops past the altar ${ride.stops.join(' ')}${fight ? `; mate while White has ${nd + 2} moves elsewhere: ${forced}` : ''} (${((Date.now() - t0) / 1000).toFixed(0)} s)`);
@@ -875,7 +871,7 @@ export function playLine(I, { sets, recapture = true }, F = frames(I)) {
   // are what the altar allows it, d + 2 of them for d delay pieces
   const memo = new Map(), id = diffId(view()), nd = DELAY[S.k];
   let mate = false, left = nd + 2;
-  for (let cap = S.terms[term].length + nd + 4; cap > 0; cap--) {
+  for (let cap = S.terms[term].length + nd + 2; cap > 0; cap--) {
     const best = left < 0 ? null : passesMove(view(), done, left, cap, { only: onlyMv, ignore, memo, id });
     if (!best) throw new Error(`the attack finds no forced mate with the defender ${left} moves elsewhere, from move ${Math.floor(line.length / 2) + 1}`);
     const p = parse(best);

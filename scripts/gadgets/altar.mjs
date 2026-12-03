@@ -118,6 +118,13 @@ export function forces(rows, goal, k, { only = () => true, memo = new Map(), ign
   return win;
 }
 
+/** A position's key for a search's memo: the squares where it differs from `ref`. */
+export const diffId = (ref) => (rows) => {
+  const out = [];
+  for (let r = 0; r < rows.length; r++) if (rows[r] !== ref[r]) for (let x = 0; x < rows.length; x++) if (rows[r][x] !== ref[r][x]) out.push(`${x},${r}${rows[r][x]}`);
+  return out.join(' ');
+};
+
 /**
  * `forces` counted as the race counts it (docs/PSPACE-PLAN.md, "The whole game as races"): a move
  * White makes here costs both sides a move, since Black answers it here too, and only White's

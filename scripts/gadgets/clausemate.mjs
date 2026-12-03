@@ -29,7 +29,7 @@ import { CDG_CORNER } from './cdg.mjs';
 import { patch } from './attack.mjs';
 import { legal, variant } from './controller.mjs';
 import { load } from './race.mjs';
-import { forcesPasses, at } from './altar.mjs';
+import { forcesPasses, diffId, at } from './altar.mjs';
 import { TWO_CLAUSES } from './region.mjs';
 import { checkRegion } from './clockmate.mjs';
 
@@ -194,9 +194,10 @@ export function checkClauseMate(R, { fight = true } = {}) {
     const path = new Set([A[j], ...exit[j], Z[j], J[j]]);
     const only = (r, mv) => { const [, from, to] = mv.match(/^[A-Z](\d+,\d+)[-x](\d+,\d+)$/); return to === A[j] || (path.has(from) && path.has(to)); };
     const done = (r) => at(r, sq(J[j])) === 'q';
-    // l captures on A, the delay pieces, the corner and the junction, and two moves to spare
-    const passes = delay + 2, cap = t.length + delay + 4;
-    res.forced = forcesPasses(start, done, passes, cap, { only });
+    // no line is longer than every queen taking on A and the one that runs on eating every delay
+    // piece (a refilled one included) on its way to the corner and the junction
+    const passes = delay + 2, cap = t.length + delay + 2;
+    res.forced = forcesPasses(start, done, passes, cap, { only, id: diffId(start) });
     if (!res.forced) errs.push(`clause ${j}: ${t.length} queens on its islands do not mate before White has had ${passes + 1} moves elsewhere`);
   });
   errs.results = results;

@@ -52,7 +52,7 @@ export function variant(rows, over) {
 /** Sorted legal moves of the side to move, as "Pa,b-c,d" / "Pa,bxc,d". */
 export function legal(rows, turn) {
   const N = rows.length;
-  const g = load(rows, turn);
+  const g = load(rows, turn, { scratch: true });
   const sq = (i) => `${i % N},${Math.floor(i / N)}`;
   return g.generateLegalMoves().map(m => `${m.piece.code}${sq(m.from)}${m.captured ? 'x' : '-'}${sq(m.to)}`).sort();
 }

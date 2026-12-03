@@ -163,8 +163,9 @@ export function checkClause(fc, b, { fast = false } = {}) {
   const goal = (r) => at(r, sq(G)) === 'q';
   const noQueen = (r) => !r.some(row => row.includes('q'));
   const onFile = (r, mv) => corr.has(target(mv));
-  // b + 1 captures on A and d delay pieces, and two moves to spare for refills
-  const cap = b + d + 3;
+  // no line is longer than every queen taking on A and the one that runs on eating every delay
+  // piece, a refilled one included
+  const cap = b + 1 + d;
   const all = stops.slice(0, b + 1);
   const startAll = variant(rows, Object.fromEntries(all.map(q => [q, 'q'])));
   const memo = new Map();

@@ -140,10 +140,11 @@ export function useEngine(mode) {
   return was;
 }
 
-export function load(rows, turn = 'w') {
-  if (ENGINE === 'fast') return fastLoad(rows, turn);
+/** The board as a game (see `useEngine`); `scratch`: see `fastLoad`. */
+export function load(rows, turn = 'w', { scratch = false } = {}) {
+  if (ENGINE === 'fast') return fastLoad(rows, turn, { scratch });
   const g = realLoad(rows, turn);
-  return ENGINE === 'check' ? checked(g, fastLoad(rows, turn), rows) : g;
+  return ENGINE === 'check' ? checked(g, fastLoad(rows, turn, { scratch }), rows) : g;
 }
 
 const moveKey = (m) => `${m.piece.color}${m.piece.code}${m.from}${m.captured ? 'x' : '-'}${m.to}${m.isEnPassant ? 'ep' : ''}${m.promotion ?? ''}`;
