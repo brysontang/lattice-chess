@@ -15,7 +15,7 @@ import { check as checkWalk } from '../scripts/gadgets/walk.mjs';
 import { check as checkController, checkController as checkMergedController, checkControllerGlobal, checkControllerParted, checkControllerCFile, checkControllerV, checkConstant, CONSTANT_ROWS, CONTROLLER_CFILE_ROWS, CONTROLLER_CFILE_LEG, CONTROLLER_PARTED_LAYOUT, CONTROLLER_ROWS, mirror, legal }
   from '../scripts/gadgets/controller.mjs';
 import { check as checkClockBoard } from '../scripts/gadgets/clock.mjs';
-import { clockRouteBoard, checkClockRoutes } from '../scripts/gadgets/clockroute.mjs';
+import { clockRouteBoard, checkClockRoutes, controllerWindow } from '../scripts/gadgets/clockroute.mjs';
 import { reach, blocking, cOnEntry, chaseEntry } from '../scripts/gadgets/backlash.mjs';
 import { attackWins, checkTermRace, cases as termRaceCases } from '../scripts/gadgets/termrace.mjs';
 import { check as checkSegments } from '../scripts/gadgets/segment.mjs';
@@ -418,6 +418,8 @@ test('PSPACE plan: both clocks run from E past a delay line of any length to a c
     assert.deepEqual([...res.b], []);
     assert.deepEqual([...res.w], []);
     assert.deepEqual({ b: res.b.positions, w: res.w.positions }, pos);
+    // the controller's scenarios on its own window of the board
+    assert.deepEqual([...checkControllerV({ quiet: true, rows: controllerWindow(board), legged: ['blackClock', 'whiteClock'] })], []);
     if (nb !== 8) continue;
     // answerable: the controller's, three squares under each of two pieces where the line starts,
     // two where it ends and the two before the corner (in the controller's coordinates)

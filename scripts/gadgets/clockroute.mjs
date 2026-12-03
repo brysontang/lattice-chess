@@ -145,6 +145,19 @@ export function clockRouteBoard({ nb = 8, nw = 8, sbb = 27, sbw = 27, zb, zw, B,
 function nextOdd(x) { return x % 2 ? x : x + 1; }
 
 /**
+ * The controller's own 30 x 30 window of a route board, kings in its corners, for the controller's
+ * checks (`checkControllerV`): what the routes changed there must leave its scenarios intact.
+ */
+export function controllerWindow({ rows, B }) {
+  const N = rows.length, M = CONTROLLER_CLOCK_ROWS.length;
+  const w = [];
+  for (let y = M - 1; y >= 0; y--) w.push(rows[N - 1 - (y + B)].slice(0, M));
+  w[0] = 'K' + w[0].slice(1);
+  w[M - 1] = 'k' + w[M - 1].slice(1);
+  return w;
+}
+
+/**
  * Engine check of both routes (`exploreClock` on the whole board): every position of each clock's
  * progress from E to the file, with all of the other side's pushes into emptied squares. Returns
  * the errors by side, with `answerable` and `positions`.
