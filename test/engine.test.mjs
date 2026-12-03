@@ -12,7 +12,7 @@ import { check as checkSwitch } from '../scripts/gadgets/switch.mjs';
 import { checkSize as checkSnakeSize, checkSearch as checkSnakeSearch, startRows as snakeStartRows }
   from '../scripts/gadgets/snake.mjs';
 import { check as checkWalk } from '../scripts/gadgets/walk.mjs';
-import { check as checkController, checkController as checkMergedController, checkControllerGlobal, checkControllerParted, checkControllerCFile, checkControllerV, CONTROLLER_CFILE_ROWS, CONTROLLER_CFILE_LEG, CONTROLLER_PARTED_LAYOUT, CONTROLLER_ROWS, mirror, legal }
+import { check as checkController, checkController as checkMergedController, checkControllerGlobal, checkControllerParted, checkControllerCFile, checkControllerV, checkConstant, CONSTANT_ROWS, CONTROLLER_CFILE_ROWS, CONTROLLER_CFILE_LEG, CONTROLLER_PARTED_LAYOUT, CONTROLLER_ROWS, mirror, legal }
   from '../scripts/gadgets/controller.mjs';
 import { reach, blocking } from '../scripts/gadgets/backlash.mjs';
 import { attackWins, checkTermRace, cases as termRaceCases } from '../scripts/gadgets/termrace.mjs';
@@ -23,7 +23,7 @@ import { MATE, MATE2, checkMate } from '../scripts/gadgets/mate.mjs';
 import { check as checkDelays, stretch, checkDelay, DELAY_DOWN } from '../scripts/gadgets/delay.mjs';
 import { compose as composeAttack, checkAttack } from '../scripts/gadgets/attack.mjs';
 import { check as checkFileClause } from '../scripts/gadgets/fileclause.mjs';
-import { buildEntry, checkEntry, V_ENTRY } from '../scripts/gadgets/entry.mjs';
+import { buildEntry, checkEntry, V_ENTRY, CONSTANT_ENTRY } from '../scripts/gadgets/entry.mjs';
 import { readFileSync } from 'node:fs';
 import { FIGURES } from '../scripts/figures.mjs';
 
@@ -414,6 +414,24 @@ test('PSPACE plan: the race of one attack — true terms win, false and three-se
   assert.deepEqual([0, 1, 2].map(i => attackWins({ t: 3, lits, first: `launch ${i}` }).win), [true, false, true]);
   // the margin is one move: a clock one move shorter beats the true term
   assert.equal(attackWins({ t: 3, lits, clock: 3 * 3 + 2 }).win, false);
+});
+
+test('PSPACE plan: the unset constant — a black pawn on p1 keeps the flip pawn from pushing, and Q leaves by eF', () => {
+  const errs = checkConstant({ quiet: true });
+  assert.deepEqual([...errs], []);
+  assert.deepEqual(errs.answerable, []);
+  // the base controller's four answerable captures, and C on (10,11), taken by the black pawn
+  assert.equal(errs.notes.length, 5);
+  assert.ok(errs.notes.some(n => n.includes('C on 10,11')));
+  // with the region on top, its channel comes up to its islands in 2 and 3 moves
+  const e = checkEntry(buildEntry(CONSTANT_ENTRY));
+  assert.deepEqual([...e], []);
+  assert.equal(e.info.notV.island, 2);
+  assert.equal(e.info.notV.clause, 3);
+  // Black's constant K' is the mirror image: the same moves from the other side
+  const N = CONSTANT_ROWS.length;
+  const flip = (m) => m.replace(/(\d+),(\d+)/g, (_, x, y) => `${N - 1 - x},${N - 1 - y}`);
+  for (const turn of ['w', 'b']) assert.deepEqual(legal(CONSTANT_ROWS, turn).map(flip).sort(), legal(mirror(CONSTANT_ROWS), turn === 'w' ? 'b' : 'w').sort());
 });
 
 test('PSPACE plan: with the region on top, both channels come up their files to their islands in 2 moves', () => {

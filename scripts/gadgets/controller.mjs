@@ -160,7 +160,7 @@ function cleanCapture(rows, turn, sq) {
  * to leave the controller (the squares found are in `result.exits`); with `isolated` (the
  * default), those squares must also be safe from the other queen once it is released.
  */
-export function checkMerged(rows, L, { relaxed = false, captures = false, clean: needClean = true, channels = false, isolated = true } = {}) {
+export function checkMerged(rows, L, { relaxed = false, captures = false, clean: needClean = true, channels = false, isolated = true, constant = false } = {}) {
   const { p0, p1, eT, eF, h, c, E } = L;
   const errs = [];
   errs.notes = [];
@@ -177,7 +177,9 @@ export function checkMerged(rows, L, { relaxed = false, captures = false, clean:
   const withC = (st, cc) => ({ ...st, [key(c)]: '.', ...(cc ? { [key(cc)]: 'Q' } : {}) });
   const moves = (over, turn) => legal(variant(rows, over), turn).map(parseMove);
   const clean = (over, turn, sq) => cleanCapture(variant(rows, over), turn, sq);
-  for (const [name, st, F, safe, guarded] of [['unset', U, p0, eF, eT], ['set', S, p1, eT, eF]]) {
+  // constant: the flip pawn can never push (docs/PSPACE-PLAN.md, "The constant must be unset"), so
+  // only the unset state is checked, and no pawn may move at all
+  for (const [name, st, F, safe, guarded] of [['unset', U, p0, eF, eT], ['set', S, p1, eT, eF]].slice(0, constant ? 1 : 2)) {
     // home, Black to move: only Q moves; every square but the safe exit loses it at once
     const bm = moves(st, 'b');
     for (const m of bm) {
@@ -188,13 +190,13 @@ export function checkMerged(rows, L, { relaxed = false, captures = false, clean:
     // home, White to move: only C and the flip pawn move; every square but C's open exit loses C
     const wm = moves(st, 'w');
     for (const m of wm) {
-      if (m.from === key(F)) { if (!(name === 'unset' && m.to === key(p1))) fail(`${name}, home: pawn ${m.from}-${m.to}`); continue; }
+      if (m.from === key(F)) { if (constant || !(name === 'unset' && m.to === key(p1))) fail(`${name}, home: pawn ${m.from}-${m.to}`); continue; }
       if (m.from !== key(c) || (m.cap && !captures)) fail(`${name}, home: White ${m.from}${m.cap ? 'x' : '-'}${m.to}`);
       else if (!(name === 'set' && m.to === key(p0))) lost(withC(st, sqOf(m.to)), 'b', m.to, `${name}, home: C on ${m.to}`);
     }
     if (!wm.some(m => m.from === key(c) && m.to === key(E))) fail(`${name}, home: C cannot reach E`);
     if (name === 'set' && !wm.some(m => m.from === key(c) && m.to === key(p0))) fail('set, home: C cannot leave by p0');
-    if (name === 'unset' && !wm.some(m => m.from === key(p0) && m.to === key(p1))) fail('unset, home: no flip');
+    if (name === 'unset' && !constant && !wm.some(m => m.from === key(p0) && m.to === key(p1))) fail('unset, home: no flip');
     // the exits
     lost(withQ(st, guarded), 'w', key(guarded), `${name}: Q on the guarded exit`);
     const o = withQ(st, safe);
@@ -223,6 +225,7 @@ export function checkMerged(rows, L, { relaxed = false, captures = false, clean:
     }
     lost(withC(st, E), 'b', key(E), `${name}: C on E early`);
   }
+  if (constant) return errs;
   // set: C leaves by p0; then Q takes E and nothing captures it there
   const o3 = withC(S, p0);
   const bm = moves(o3, 'b');
@@ -648,6 +651,40 @@ export function checkControllerV({ quiet = false } = {}) {
   return r;
 }
 
+/**
+ * An unset constant (docs/PSPACE-PLAN.md, "The constant must be unset"): CONTROLLER_V_ROWS with a
+ * black pawn in front of the flip pawn, so that it can never push, and (10,11) emptied, where that
+ * black pawn would take a white one. Its Q leaves by eF and carries ¬K, which is always true; C has
+ * no exit and only guards the clock square. It is the only choice of those two squares the engine
+ * passes. On (10,11) C can be taken by the black pawn, which White can answer.
+ */
+export const CONSTANT_ROWS = variant(CONTROLLER_V_ROWS, { '11,12': 'p', '10,11': '.' });
+
+/**
+ * Engine check of CONSTANT_ROWS: every scenario of the unset state with no pawn move at all
+ * (`checkMerged` with `constant`), the first stops of the not-v channel and of White's clock
+ * (`runStops`), and a black queen lost at once on every square of the not-v leg, with C at home or
+ * on E (where Black can take back, the square is listed in `answerable`).
+ */
+export function checkConstant({ quiet = false } = {}) {
+  const rows = CONSTANT_ROWS, L = CONTROLLER_PARTED_LAYOUT, { notV } = CONTROLLER_V_LEGS;
+  const r = checkMerged(rows, L, { relaxed: true, captures: true, clean: false, constant: true });
+  r.answerable = [];
+  const stops = runStops(rows, L);
+  if (!stops.notV.includes(notV.stop)) r.push(`${notV.stop} is not a first stop of the not-v channel`);
+  if (!stops['whiteClock unset'].length) r.push("no first stop for White's clock");
+  for (const s of notV.leg) {
+    for (const cE of [false, true]) {
+      const b = variant(rows, { [key(L.h)]: '.', [s]: 'q', ...(cE ? { [key(L.c)]: '.', [key(L.E)]: 'Q' } : {}) });
+      if (cleanCapture(b, 'w', s)) continue;
+      if (legal(b, 'w').map(parseMove).some(m => m.cap && m.to === s)) { if (!r.answerable.includes(s)) r.answerable.push(s); }
+      else r.push(`not-v leg: a queen on ${s} is not lost${cE ? ' with C on E' : ''}`);
+    }
+  }
+  if (!quiet) console.log(r.length ? r.join('\n') : `unset constant: its flip pawn never pushes, every scenario of the unset state holds, and the not-v leg is lost (answerable captures: ${r.notes.length})`);
+  return r;
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const ok = check();
   const r = checkController();
@@ -655,5 +692,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const pr = checkControllerParted();
   const cf = checkControllerCFile();
   const cv = checkControllerV();
-  if (!ok || r.length || g.length || pr.length || cf.length || cv.length) process.exitCode = 1;
+  const k = checkConstant();
+  if (!ok || r.length || g.length || pr.length || cf.length || cv.length || k.length) process.exitCode = 1;
 }

@@ -5,7 +5,7 @@
  * channel's file runs on up into the region to an island on its own literal diagonal, and the
  * diagonal on to an island on a clause file.
  *
- *   node scripts/gadgets/entry.mjs [--v] [--show]   # build it and check it with the JS engine
+ *   node scripts/gadgets/entry.mjs [--v | --constant] [--show]   # build it and check it with the JS engine
  *
  * With --v, the controller with both turns and both routes (V_ENTRY); without, the parted
  * controller with its not-v route. --show prints the board instead.
@@ -15,7 +15,7 @@
  * 2 moves from the exit to the literal's island and 3 to the clause island, for every channel.
  */
 import { pathToFileURL } from 'node:url';
-import { CONTROLLER_PARTED_ROWS, CONTROLLER_PARTED_LAYOUT, CONTROLLER_PARTED_LEGS, CONTROLLER_V_ROWS, CONTROLLER_V_LEGS, checkMerged, legal, variant } from './controller.mjs';
+import { CONTROLLER_PARTED_ROWS, CONTROLLER_PARTED_LAYOUT, CONTROLLER_PARTED_LEGS, CONTROLLER_V_ROWS, CONTROLLER_V_LEGS, CONSTANT_ROWS, checkMerged, legal, variant } from './controller.mjs';
 import { buildGrid, queenDistance, cleanCapture } from './crossing.mjs';
 
 const key = ([x, y]) => `${x},${y}`;
@@ -73,6 +73,9 @@ export const V_ENTRY = {
  * the squares where the region would have run into the controller (none, for a usable layout).
  * `ctrl.opts` can give the layout other defaults.
  */
+/** The unset constant with the region on top: only its not-v channel comes up (`checkConstant`). */
+export const CONSTANT_ENTRY = { ...V_ENTRY, rows: CONSTANT_ROWS, constant: true, routes: { notV: V_ENTRY.routes.notV } };
+
 export function buildEntry(ctrl = PARTED_ENTRY, opts = {}) {
   const { N = 96, lo = 40, D = 21, bottom = 24, c0 = 1, clause = 37 } = { ...ctrl.opts, ...opts };
   const seam = ctrl.L.p0[1] + 1;
@@ -145,7 +148,7 @@ export function checkEntry(E = buildEntry()) {
   const L = ctrl.L;
   const errs = [];
   if (E.clash.length) errs.push(`the region runs into the controller at ${E.clash.join(' ')}`);
-  errs.push(...checkMerged(rows, L, { relaxed: true, captures: true, clean: false }).map(e => `controller: ${e}`));
+  errs.push(...checkMerged(rows, L, { relaxed: true, captures: true, clean: false, constant: !!ctrl.constant }).map(e => `controller: ${e}`));
   const SET = { [key(L.p0)]: '.', [key(L.p1)]: 'P' };
   errs.info = {};
   for (const n of names) {
@@ -171,7 +174,7 @@ export function checkEntry(E = buildEntry()) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const E = buildEntry(process.argv.includes('--v') ? V_ENTRY : PARTED_ENTRY);
+  const E = buildEntry(process.argv.includes('--constant') ? CONSTANT_ENTRY : process.argv.includes('--v') ? V_ENTRY : PARTED_ENTRY);
   if (process.argv.includes('--show')) console.log(E.rows.join('\n'));
   else {
     const errs = checkEntry(E);
