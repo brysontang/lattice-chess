@@ -6,7 +6,7 @@ import { auditBoardBalance, evaluatePieceValue, computeScalingSweep } from '../s
 import { AdaptiveAI } from '../src/engine/ai.js';
 import { renderPieceSVG } from '../src/ui/icons.js';
 import { renderScalingChartSVG, renderPawnDefenseStrip, renderGeometryBoardHTML } from '../src/ui/charts.js';
-import { check as checkRaceGadgets, checkFamily as checkRaceFamily, crossCheckFast } from '../scripts/gadgets/race.mjs';
+import { check as checkRaceGadgets, checkFamily as checkRaceFamily, crossCheckFast, useEngine } from '../scripts/gadgets/race.mjs';
 import { check as checkQbfEncoding } from '../scripts/gadgets/qbf-g3.mjs';
 import { check as checkSwitch } from '../scripts/gadgets/switch.mjs';
 import { checkSize as checkSnakeSize, checkSearch as checkSnakeSearch, startRows as snakeStartRows }
@@ -28,6 +28,7 @@ import { check as checkDelays, stretch, checkDelay, DELAY_DOWN } from '../script
 import { compose as composeAttack, checkAttack } from '../scripts/gadgets/attack.mjs';
 import { check as checkFileClause } from '../scripts/gadgets/fileclause.mjs';
 import { buildEntry, checkEntry, V_ENTRY, CONSTANT_ENTRY, ISLAND_GATE } from '../scripts/gadgets/entry.mjs';
+import { buildInstance, frames, checkStatic, checkWindows } from '../scripts/gadgets/instance.mjs';
 import { readFileSync } from 'node:fs';
 import { FIGURES } from '../scripts/figures.mjs';
 
@@ -632,6 +633,24 @@ test('PSPACE plan: mirror() gives the same position from the other side (Black\'
     const a = legal(CONTROLLER_ROWS, turn).map(flip).sort();
     const b = legal(mirror(CONTROLLER_ROWS), turn === 'w' ? 'b' : 'w').sort();
     assert.deepEqual(a, b);
+  }
+});
+
+test('PSPACE plan: the tiny instance as one position (1422 x 1422): its layout, only the controllers move, and every controller window passes its checks as it stands', () => {
+  // only fastboard can load this board; `npm run instance` checks the rest in place (clocks,
+  // routes, crossings, and each clause with its fight)
+  const was = useEngine('fast');
+  try {
+    const I = buildInstance();
+    assert.deepEqual([I.N, I.Y0], [1422, 684]);
+    const layout = (S) => [S.routes.map(r => `${r.lit} ${r.x}`).join(', '), S.clocks.map(c => `${c.ctrl} ${c.x}`).join(', '), S.file.join(' '), S.ocdg, S.K, S.clash.length];
+    assert.deepEqual(layout(I.B), ['¬a0 13, a0 19, ¬b0 79, b0 85, c0 139, d0 205, z 283, ¬K 409', "a0 49, b0 115, c0 181, d0 247, z 313, K' 379", '421 433 445 457 469 481', 939, '479,1418', 0]);
+    assert.deepEqual(layout(I.W), ["¬c0 145, c0 151, ¬d0 211, d0 217, z 271, ¬K' 343", 'a0 49, b0 115, c0 181, d0 247, z 313, K 445', '457 469', 951, '467,1418', 0]);
+    const F = frames(I);
+    assert.deepEqual([...checkStatic(F)], []);
+    assert.deepEqual([...checkWindows(F)], []);
+  } finally {
+    useEngine(was);
   }
 });
 

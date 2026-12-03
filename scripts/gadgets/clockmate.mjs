@@ -225,8 +225,9 @@ export function checkClockMate(C, { routes = false } = {}) {
  * along the corridors or is lost; taking the king is no move), the junction a stop; no step
  * across at the strict crossings; mate on the junction, and on the coup de grace's diagonal a
  * queen lost or mating; from the corner the junction in one move. `stops` lists the file's stops.
+ * `ignore(move)` leaves out moves that do not concern the region (those other gadgets already have).
  */
-export function checkRegion(rows, after, { Z, file, corr, strict, diagonal, J, K }) {
+export function checkRegion(rows, after, { Z, file, corr, strict, diagonal, J, K, ignore = () => false }) {
   const N = rows.length, errs = [];
   const all = new Set(corr);
   const at = (b, s) => { const [x, y] = sqOf(s); return b[N - 1 - y][x]; };
@@ -237,13 +238,13 @@ export function checkRegion(rows, after, { Z, file, corr, strict, diagonal, J, K
     const b = variant(after, { [s]: 'q' });
     if (lostAt(b, s)) continue;
     stops.push(s);
-    for (const m of legal(b, 'w').map(parse)) if (!emptied(b, m)) errs.push(`queen on ${s}: White ${m.from}${m.cap ? 'x' : '-'}${m.to}`);
+    for (const m of legal(b, 'w').filter(m => !ignore(m)).map(parse)) if (!emptied(b, m)) errs.push(`queen on ${s}: White ${m.from}${m.cap ? 'x' : '-'}${m.to}`);
     const reach = new Set();
     for (const [dx, dy] of DIRS) {
       let [x, y] = sqOf(s);
       for (;;) { x += dx; y += dy; if (!all.has(key(x, y))) break; reach.add(key(x, y)); }
     }
-    for (const m of legal(b, 'b').map(parse)) {
+    for (const m of legal(b, 'b').filter(m => !ignore(m)).map(parse)) {
       if (m.from !== s) { if (!emptied(b, m)) errs.push(`queen on ${s}: Black ${m.from}${m.cap ? 'x' : '-'}${m.to}`); continue; }
       if ((m.cap || !reach.has(m.to)) && m.to !== K && !lostAt(variant(b, { [s]: '.', [m.to]: 'q' }), m.to)) errs.push(`queen on ${s}: ${m.cap ? 'its capture on' : 'its move to'} ${m.to} does not lose it`);
     }

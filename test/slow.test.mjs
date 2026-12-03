@@ -9,6 +9,8 @@ import { buildEntry, checkEntry, V_ENTRY, CONSTANT_ENTRY } from '../scripts/gadg
 import { cOnEntry } from '../scripts/gadgets/backlash.mjs';
 import { buildClockMate, buildWhiteClockMate, checkClockMate } from '../scripts/gadgets/clockmate.mjs';
 import { buildClauseMate, checkClauseMate, TWO_CLAUSES_CDG } from '../scripts/gadgets/clausemate.mjs';
+import { buildInstance, frames, checkLine } from '../scripts/gadgets/instance.mjs';
+import { useEngine } from '../scripts/gadgets/race.mjs';
 
 test('PSPACE plan: a crossing region for two clauses, their altars and one coup-de-grace channel: three queens on a clause\'s islands mate in 6 moves', () => {
   // the crossings on the other files are buildGrid's through-crossings (the grid test in engine.test.mjs);
@@ -61,4 +63,23 @@ test('PSPACE plan: two clauses whose altars\' exits turn up into files to the cl
   assert.deepEqual(errs.results.map(r => r.forced), [true, true]);
   // the stops past each altar: the corner, three in the checkerboard under the coup de grace, the junction
   assert.deepEqual(errs.results.map(r => r.stops), [['5,105', '5,124', '5,126', '5,128', '5,129'], ['17,117', '17,136', '17,138', '17,140', '17,141']]);
+});
+
+test('PSPACE plan: the tiny instance (1422 x 1422) plays both intended lines from the first move to mate, with the defender\'s clock one move short', () => {
+  // the QBF is true: White sets x0 and wins whatever Black does (win); had White set x0 = 0,
+  // Black would win (lose). Each with the defender taking back on the altar, and without
+  const was = useEngine('fast');
+  try {
+    const errs = checkLine(frames(buildInstance()));
+    assert.deepEqual([...errs], []);
+    const tally = errs.info.map(l => l.replace(/ \(\d+ s\)$/, ''));
+    assert.deepEqual(tally, [
+      'win, taking back on the altar: White mates on move 21 (the attack 19 moves), the clock 16 of 17 moves, 2 captures on the altar',
+      'win, only running the clock: White mates on move 19 (the attack 17 moves), the clock 16 of 17 moves, 0 captures on the altar',
+      'lose, taking back on the altar: Black mates on move 20 (the attack 19 moves), the clock 16 of 17 moves, 2 captures on the altar',
+      'lose, only running the clock: Black mates on move 18 (the attack 17 moves), the clock 16 of 17 moves, 0 captures on the altar',
+    ]);
+  } finally {
+    useEngine(was);
+  }
 });

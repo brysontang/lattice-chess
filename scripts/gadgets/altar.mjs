@@ -93,12 +93,14 @@ export function solve(graph, goal) {
 /**
  * Whether Black, to move, can force `goal` within k of its own moves, against every White reply
  * (all legal moves and the pass). Black is limited to the moves `only(rows, move)` allows and
- * does not pass, so a win found here holds in the full game. Depth-first, memoized.
+ * does not pass, so a win found here holds in the full game. Depth-first, memoized. On a board
+ * with other gadgets, `ignore(move)` leaves out White's replies there (they act as passes here),
+ * and `id(rows)` keys the memo (by default the whole board).
  */
-export function forces(rows, goal, k, { only = () => true, memo = new Map() } = {}) {
+export function forces(rows, goal, k, { only = () => true, memo = new Map(), ignore = () => false, id: idOf = (r) => r.join('/') } = {}) {
   if (goal(rows)) return true;
   if (k === 0) return false;
-  const id = `${k}:${rows.join('/')}`;
+  const id = `${k}:${idOf(rows)}`;
   if (memo.has(id)) return memo.get(id);
   let win = false;
   // captures first: the winning line is usually made of them, and the search stops at a win
@@ -108,9 +110,9 @@ export function forces(rows, goal, k, { only = () => true, memo = new Map() } = 
     const r1 = apply(rows, mv);
     if (goal(r1)) { win = true; break; }
     if (k === 1) continue;
-    const replies = legal(r1, 'w').map(w => apply(r1, w));
+    const replies = legal(r1, 'w').filter(w => !ignore(w)).map(w => apply(r1, w));
     replies.push(r1);
-    if (replies.every(r2 => forces(r2, goal, k - 1, { only, memo }))) { win = true; break; }
+    if (replies.every(r2 => forces(r2, goal, k - 1, { only, memo, ignore, id: idOf }))) { win = true; break; }
   }
   memo.set(id, win);
   return win;

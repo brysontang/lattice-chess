@@ -97,8 +97,10 @@ export function clockLeg(L, N, spec) {
  *   "Clocks").
  * Returns the errors, with `answerable` (squares where the other side's capture of the queen can
  * be answered), `positions` (how many were explored) and `path` (the moves to the first error).
+ * On a board with other gadgets, `ignore(move)` leaves out the moves those already have (`legal`'s
+ * strings), and positions are told apart by the squares where they differ from the start.
  */
-export function exploreClock(rows, L, side, leg, { watchers = {}, gaps = [], upTo = Infinity, states = side === 'b' ? ['set'] : ['unset', 'set'], maxPositions = 20000 } = {}) {
+export function exploreClock(rows, L, side, leg, { watchers = {}, gaps = [], upTo = Infinity, states = side === 'b' ? ['set'] : ['unset', 'set'], maxPositions = 20000, ignore = () => false } = {}) {
   const errs = [];
   errs.answerable = [];
   errs.positions = 0;
@@ -123,9 +125,13 @@ export function exploreClock(rows, L, side, leg, { watchers = {}, gaps = [], upT
     // squares the other queen guards from home: only its leaving has made them safe
     const freed = new Set([otherHome, ...legal(base, other).map(parseMove).filter(m => m.from === otherHome && !m.cap).map(m => m.to)]);
     const flip = (who, m) => who === 'w' && stn === 'unset' && m.from === p0 && m.to === p1 && !m.cap;
+    // (only the rows that differ from the start are compared: a row the moves left alone is the same string)
+    const diff = (b, f) => {
+      for (let r = 0; r < N; r++) if (b[r] !== base[r]) for (let x = 0; x < N; x++) if (b[r][x] !== base[r][x]) f(x, N - 1 - r, b[r][x]);
+    };
     const vacatedOf = (b) => {
       const out = [];
-      for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (base[N - 1 - y][x] !== '.' && b[N - 1 - y][x] === '.') out.push(`${x},${y}`);
+      diff(b, (x, y, p) => { if (p === '.') out.push(`${x},${y}`); });
       return out;
     };
     const attacked = (b, qsq) => qsq !== null && legal(b, other).some(r => r.endsWith(`x${qsq}`));
@@ -134,7 +140,9 @@ export function exploreClock(rows, L, side, leg, { watchers = {}, gaps = [], upT
     const seen = new Set(), queue = [];
     let cur = [];
     const visit = (b, i, mv, answer = false) => {
-      const id = `${b.join('')}|${i}|${answer}`;
+      const d = [];
+      diff(b, (x, y, p) => d.push(`${x},${y}${p}`));
+      const id = `${d.join(' ')}|${i}|${answer}`;
       if (!seen.has(id)) { seen.add(id); queue.push([b, i, mv ? [...cur, mv] : [], answer]); }
     };
     visit(variant(base, { [home]: '.', [otherHome]: '.', [E]: qch }), 0, null);
@@ -160,7 +168,7 @@ export function exploreClock(rows, L, side, leg, { watchers = {}, gaps = [], upT
             if (at(b, w) === '.' && attacked(variant(b, { [w]: och }), qsq)) note(`${tag}: not safe from the other queen on ${w}`);
           }
         }
-        for (const m of legal(b, other).map(parseMove)) {
+        for (const m of legal(b, other).filter(m => !ignore(m)).map(parseMove)) {
           if (qsq && m.cap && m.to === qsq) continue;
           const bad = waiting(other, m);
           if (bad) { note(`${tag}: ${oname} ${bad}`); continue; }
@@ -169,7 +177,7 @@ export function exploreClock(rows, L, side, leg, { watchers = {}, gaps = [], upT
           visit(after, i, `${oname[0]}:${m.from}-${m.to}`, attacked(after, qsq));
         }
       }
-      const mine = legal(b, me).map(parseMove);
+      const mine = legal(b, me).filter(m => !ignore(m)).map(parseMove);
       for (const m of mine) {
         if (m.from === qsq) continue;
         const bad = waiting(me, m);

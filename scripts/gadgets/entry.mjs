@@ -166,9 +166,10 @@ export function buildEntry(ctrl = PARTED_ENTRY, opts = {}) {
  * A black queen on each of `route`, in state `st` with Q gone from home and C on the clock square:
  * either lost at once (with `answerable`, also to a capture Black can answer, as where a file
  * passes a seam of the region), or a proper stop: safe, White can only move C or the flip pawn,
- * and Black only the queen, along the corridors or where it is lost at once.
+ * and Black only the queen, along the corridors or where it is lost at once. `ignore(move)` leaves
+ * out moves that do not concern the route (those other gadgets already have).
  */
-export function checkRoute(rows, L, st, route, corridors, { answerable = true } = {}) {
+export function checkRoute(rows, L, st, route, corridors, { answerable = true, ignore = () => false } = {}) {
   const errs = [];
   const h = key(L.h), c = key(L.c), Ek = key(L.E), F = key(L.p0);
   const at = (s) => variant(rows, { ...st, [h]: '.', [c]: '.', [Ek]: 'Q', [s]: 'q' });
@@ -178,8 +179,8 @@ export function checkRoute(rows, L, st, route, corridors, { answerable = true } 
     const r1 = at(s);
     if (lostAt(r1, s)) { if (!cleanCapture(r1, 'w', s)) loose.push(s); continue; }
     stops.push(s);
-    for (const m of legal(r1, 'w').map(parse)) if (m.from !== Ek && m.from !== F) errs.push(`queen on ${s}: White ${m.from}-${m.to}`);
-    for (const m of legal(r1, 'b').map(parse)) {
+    for (const m of legal(r1, 'w').filter(m => !ignore(m)).map(parse)) if (m.from !== Ek && m.from !== F) errs.push(`queen on ${s}: White ${m.from}-${m.to}`);
+    for (const m of legal(r1, 'b').filter(m => !ignore(m)).map(parse)) {
       if (m.from !== s) { errs.push(`queen on ${s}: Black ${m.from}-${m.to}`); continue; }
       if (!m.cap && corridors.has(m.to)) continue;
       if (!lostAt(variant(r1, { [s]: '.', [m.to]: 'q' }), m.to)) errs.push(`queen on ${s}: ${m.cap ? 'its capture on' : 'its move to'} ${m.to} does not lose it`);

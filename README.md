@@ -40,6 +40,9 @@ npm run test:slow
 LATTICE_ENGINE=fast npm test
 LATTICE_ENGINE=check npm run test:all
 
+# Build the tiny PSPACE instance (1422 x 1422), check every gadget in place, and play both intended lines to mate, on fastboard
+npm run instance
+
 # Print 8x8 calibration, N=5..24 rosters, and scale-invariance ratios
 npm run analyze
 
@@ -108,6 +111,7 @@ npm run crosscheck
 │       ├── clockroute.mjs    # Each clock's route on: a delay line of any length, a corner, a file
 │       ├── clockmate.mjs     # Each clock from E across its region to mate, on one board
 │       ├── clausemate.mjs    # Each clause through its altar, a turn and a file to the clocks' mate
+│       ├── instance.mjs      # The tiny instance as one position: every gadget checked in place, both lines played to mate
 │       ├── segment.mjs       # Guarded segments: channels, hostile lines, a turn
 │       ├── crossing.mjs      # Channel crossings and whole crossing regions
 │       ├── altar.mjs         # Altars: a clause's queens fight their way past a pawn

@@ -176,11 +176,13 @@ export function checkCrossing(rows, { X, A, B, XB = X, arm, kind, late = false, 
  * corridors empty neither side moves, and every corridor square is lost (White takes a black queen
  * there at once; cleanly unless `answerable`) or a stop, where the queen moves only along straight
  * runs of corridor squares or loses itself, and White has no move. Returns { errs, stops }.
+ * `ignore(move)` leaves out moves that do not concern the corridors (on a board with other
+ * gadgets, the moves those already have: `legal`'s strings).
  */
-export function checkCorridors(rows, squares, { answerable = false, only = null } = {}) {
+export function checkCorridors(rows, squares, { answerable = false, only = null, ignore = () => false } = {}) {
   const errs = [];
   const all = new Set(squares);
-  const moves = (over, turn) => legal(variant(rows, over), turn).map(parse);
+  const moves = (over, turn) => legal(variant(rows, over), turn).filter(m => !ignore(m)).map(parse);
   const lostAt = (r, sq) => cleanCapture(r, 'w', sq) || (answerable && legal(r, 'w').map(parse).some(m => m.to === sq));
   for (const side of ['w', 'b']) {
     const ms = moves({}, side);
@@ -427,26 +429,76 @@ export function buildGrid({ N, files, diags, yb, islands = [], strict = [], bott
  * square within `arm` of a crossing in `at` (default: all crossings) is lost (answerable captures
  * allowed) or a stop; an island's centre is a stop and changing corridors there takes 2 moves; a
  * through-crossing's centre is lost and changing corridors there takes at least 3; at a strict
- * crossing no stop of one corridor has a move onto a stop of the other (`stepsAcross`).
+ * crossing no stop of one corridor has a move onto a stop of the other (`stepsAcross`). `ignore`
+ * as for `checkCorridors`. With `local`, the times to change corridors are measured within `arm`
+ * of the crossing (`localSwitch`) rather than between the corridors' far ends, which on a huge
+ * board lie far away.
  */
-export function checkGrid(g, { arm = 2, at = null } = {}) {
+export function checkGrid(g, { arm = 2, at = null, ignore = () => false, local = false } = {}) {
   const errs = [];
   const which = at ? g.crossings.filter(c => at.some(x => key(x) === key(c.X))) : g.crossings;
   const near = g.corridors.filter(s => {
     const [x, y] = sqOf(s);
     return which.some(c => Math.abs(x - c.X[0]) <= arm && Math.abs(y - c.X[1]) <= arm);
   });
-  errs.push(...checkCorridors(g.rows, g.corridors, { answerable: true, only: near }).errs);
+  errs.push(...checkCorridors(g.rows, g.corridors, { answerable: true, only: near, ignore }).errs);
   for (const c of which) {
     const k = key(c.X);
     const lost = legal(variant(g.rows, { [k]: 'q' }), 'w').some(m => m.endsWith('x' + k));
     // (searched to depth 2 only: an island needs exactly 2 moves, a through-crossing more)
-    const d = switchDistances({ rows: g.rows, X: c.X, A: [0, 1], B: [1, 1] }, 2);
+    const d = local ? localSwitch(g.rows, c.X, arm) : switchDistances({ rows: g.rows, X: c.X, A: [0, 1], B: [1, 1] }, 2);
     if (c.kind === 'island' && (lost || d.some(v => v !== 2))) errs.push(`island at ${k}: centre ${lost ? 'lost' : 'a stop'}, changing corridors takes ${d.join(' ')}`);
     if (c.kind !== 'island' && (!lost || d.some(v => v <= 2))) errs.push(`${c.kind} crossing at ${k}: centre ${lost ? 'lost' : 'a stop'}, changing corridors takes ${d.join(' ')}`);
     if (c.kind === 'strict') for (const [s, t] of stepsAcross(g.rows, g.corridors, c.X, arm)) errs.push(`strict crossing at ${k}: a queen steps across from ${s} to ${t}`);
   }
   return errs;
+}
+
+/**
+ * `switchDistances` measured near the crossing X of a file and a diagonal, for a board too large to
+ * search from the corridors' far ends. Coming from far along one corridor, a queen stops in one
+ * move on any square of it within `arm` of X where White cannot take her (an answerable capture
+ * loses her too, as in `checkCorridors` and `stepsAcross`); she then needs L moves, within `arm`
+ * of X and stopping only on such squares, to stand on such a square of the other corridor; and
+ * one more move slides her on along it. Returns [file to diagonal, diagonal to file], each 2 + L,
+ * as the far ends would give: 2 at an island (L = 0: X is a stop), at least 3 at a through-crossing,
+ * Infinity at a strict one (searched to L = 2, as in `checkGrid`).
+ */
+export function localSwitch(rows, X, arm = 2) {
+  const N = rows.length;
+  const empty = (x, y) => x >= 0 && y >= 0 && x < N && y < N && rows[N - 1 - y][x] === '.';
+  const box = (s) => { const [x, y] = sqOf(s); return Math.abs(x - X[0]) <= arm && Math.abs(y - X[1]) <= arm; };
+  const lostAt = new Map();
+  const stop = (s) => {
+    if (!lostAt.has(s)) lostAt.set(s, legal(variant(rows, { [s]: 'q' }), 'w').some(m => m.endsWith('x' + s)));
+    return !lostAt.get(s);
+  };
+  const stops = (dirs) => {
+    const out = [key(X)];
+    for (const [dx, dy] of dirs) for (let t = 1; t <= arm && empty(X[0] + t * dx, X[1] + t * dy); t++) out.push(key([X[0] + t * dx, X[1] + t * dy]));
+    return out.filter(stop);
+  };
+  const file = stops([[0, 1], [0, -1]]), diag = stops([[1, 1], [-1, -1]]);
+  const L = (from, to) => {
+    const target = new Set(to);
+    if (from.some(s => target.has(s))) return 0;
+    const seen = new Set(from);
+    let frontier = from;
+    for (let d = 1; frontier.length && d <= 2; d++) {
+      const next = [];
+      for (const s of frontier) {
+        for (const m of legal(variant(rows, { [s]: 'q' }), 'b').map(parse)) {
+          if (m.from !== s || m.cap || seen.has(m.to) || !box(m.to)) continue;
+          if (target.has(m.to)) return d;
+          seen.add(m.to);
+          if (stop(m.to)) next.push(m.to);
+        }
+      }
+      frontier = next;
+    }
+    return Infinity;
+  };
+  return [2 + L(file, diag), 2 + L(diag, file)];
 }
 
 /**

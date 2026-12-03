@@ -37,7 +37,7 @@ const key = ([x, y]) => `${x},${y}`;
 const sq = (s) => s.split(',').map(Number);
 
 /** The altar's changes to the plain wall, relative to A (as fileclause.mjs pastes them). */
-const ALTAR_PATCH = (() => {
+export const ALTAR_PATCH = (() => {
   const zA = [9, 12], zcorr = [];
   for (let y = zA[1] - 1; y >= 4; y--) zcorr.push(key([9, y]));
   zcorr.push(key(zA));
@@ -50,7 +50,7 @@ const ALTAR_PATCH = (() => {
  * from the right), without its own board's king and the bishop z3 put above its file's last
  * square: here the file runs on.
  */
-const TURN_PATCH = (() => {
+export const TURN_PATCH = (() => {
   const [cx, cy] = sq(HOSTILE_TURN.corner);
   return Object.entries(patch(HOSTILE_TURN.rows, HOSTILE_TURN.corridor))
     .map(([k, v]) => { const [x, y] = sq(k); return [cx - x, y - cy, v]; })
