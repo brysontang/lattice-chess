@@ -7,11 +7,12 @@
  *   node scripts/gadgets/instance.mjs --check=all --fight     # check every part in place (npm run instance)
  *   node scripts/gadgets/instance.mjs --check=clocks,routes --only=a0,z   # some parts, some names
  *   node scripts/gadgets/instance.mjs --line[=lose][,clock]   # play an intended line to mate
+ *   node scripts/gadgets/instance.mjs --qbf=two --check=all --fight   # another QBF (`QBF`, `specOf`)
  *
  * The checks run on fastboard (`LATTICE_ENGINE` picks another engine, but the real one cannot load
  * a board this size). `--only` takes controllers for the clocks, literals for the routes, clauses
  * for the clauses (b0 is Black's side's first, w1 White's side's second), and lines for the line
- * (`LINES`: win, lose, or win:clock for the defender that only runs its clock, not taking back).
+ * (the instance's `lines`: win, or win:clock for the defender that only runs its clock).
  *
  * The board is built as two sides that meet at a seam, White's wall above it and Black's below:
  * - the seven controllers stand on the seam side by side. White's (a₀, b₀, z and the unset constant
@@ -45,6 +46,7 @@ import { ALTAR_PATCH, TURN_PATCH } from './clausemate.mjs';
 import { checkRegion } from './clockmate.mjs';
 import { forces, apply as applyMove } from './altar.mjs';
 import { load, useEngine } from './race.mjs';
+import { encode } from './qbf-g3.mjs';
 
 const key = (x, y) => `${x},${y}`;
 const sqOf = (s) => s.split(',').map(Number);
@@ -304,7 +306,123 @@ export const TINY = {
     b: [['a0', 'b0', '¬K'], ['c0', '¬a0', '¬b0'], ['d0', '¬a0', '¬b0'], ['z', '¬a0', '¬b0'], ['z', '¬a0', 'd0'], ['z', '¬a0', 'c0']],
     w: [['c0', 'd0', "¬K'"], ['z', '¬c0', '¬d0']],
   },
+  // the intended lines (`playLine`): the variables set in turn, White first, up to the move that loses
+  lines: {
+    // the QBF is true with x₀ = 1. White sets a₀ and Black y₀ = 1 (c₀); White ends (z), and Black
+    // has only d₀ left to set: c₀ ∧ d₀ ∧ ¬K′ holds, and White mates
+    win: ['a0', 'c0', 'z', 'd0'],
+    // White sets x₀ = 0 instead and Black answers y₀ = 0. Whatever White sets next loses; ending
+    // makes z ∧ ¬a₀ ∧ d₀ hold, and Black mates
+    lose: ['b0', 'd0', 'z'],
+  },
 };
+
+const X = (i, pos = true) => ({ y: false, i, pos }), Y = (i, pos = true) => ({ y: true, i, pos });
+
+/** QBFs ∃x₀ ∀y₀ … ∃x_{n−1} ∀y_{n−1} φ (as `encode` in qbf-g3.mjs takes them), with their intended lines. */
+export const QBF = {
+  // ∃x₀ ∀y₀ (x₀ ∨ y₀) ∧ (x₀ ∨ ¬y₀): true, with x₀ = 1 (`TINY`)
+  tiny: { n: 1, phi: [[X(0), Y(0)], [X(0), Y(0, false)]], lines: TINY.lines },
+  // ∃x₀ ∀y₀ ∃x₁ ∀y₁ (x₁ ∨ y₀) ∧ (¬x₁ ∨ ¬y₀) ∧ (x₀ ∨ y₁): true, with x₀ = 1 and x₁ = ¬y₀
+  two: {
+    n: 2,
+    phi: [[X(1), Y(0)], [X(1, false), Y(0, false)], [X(0), Y(1)]],
+    lines: {
+      // White answers y₀ = 1 (c₀) with x₁ = 0 (b₁). After the end, Black has only d₀ and d₁ left
+      // to set, each of which sets y₀ or y₁ both ways: c₁ ∧ d₁ ∧ ¬K′
+      win: ['a0', 'c0', 'b1', 'c1', 'z', 'd1'],
+      // White answers y₀ = 1 with x₁ = 1, and ending makes z ∧ ¬b₁ ∧ c₀ hold: ¬x₁ ∨ ¬y₀ is false
+      lose: ['a0', 'c0', 'a1', 'c1', 'z'],
+      // Black sets y₁ before y₀: c₁ ∧ ¬c₀ ∧ ¬d₀
+      early: ['a0', 'c1'],
+    },
+  },
+};
+
+/**
+ * The copy rewrite (`copyCNF` in G3Copy.lean), for a QBF with a clause of two literals of Black's
+ * variables: x_i becomes x_{2i}, y_i its copy x_{2i+1}, which White chooses right after Black's
+ * y_{2i} and two clauses tie to it; y_{2i+1} is a dummy. The QBF keeps its value (`qbf_copy`), and
+ * each clause has at most one literal of Black's variables (`copyCNF_oneY`).
+ */
+export function copyQBF({ n, phi }) {
+  const copy = (l) => ({ y: false, i: 2 * l.i + (l.y ? 1 : 0), pos: l.pos });
+  const pairs = [];
+  for (let i = 0; i < n; i++) pairs.push([X(2 * i + 1), Y(2 * i, false)], [X(2 * i + 1, false), Y(2 * i)]);
+  return { n: 2 * n, phi: [...phi.map(cl => cl.map(copy)), ...pairs] };
+}
+
+/**
+ * The spec `buildInstance` takes, for a QBF { n, phi, lines }: `encode`'s game with White's
+ * falsifiers named negatively (`encodeN` in G3Neg.lean), each side's controllers and the routes
+ * each sends up in each side's frame, and the terms, the shortest padded with an unset constant to
+ * k = 3 literals (W-LOSE with White's K, which Black's queen leaves by eF; B-LOSE with Black's K′).
+ * A side's own variables go up by C, positively only, and the other side's by Q, both ways. Every
+ * clock is used except the one a constant's C would release: its pawn never pushes, so C stays.
+ * Each clause must have at most two literals, one of them Black's at most (k = 3; `copyQBF` turns
+ * any QBF into one with at most one, the most a term's set-state queens allow: see "Blocking").
+ */
+export function specOf({ n, phi, lines = {} }, { spacing = 66 } = {}) {
+  const G = encode(n, phi), Z = 4 * n;
+  const name = (v) => (v === Z ? 'z' : `${'abcd'[v % 4]}${Math.floor(v / 4)}`);
+  const white = (v) => v === Z || v % 4 < 2;
+  const lit = ([v, val]) => `${val ? '' : '¬'}${name(v)}`;
+  // encodeN: a White literal x_i is false when a_i is unset (¬a_i), ¬x_i when b_i is
+  const falsifierN = (l) => (l.y ? [4 * l.i + (l.pos ? 3 : 2), true] : [4 * l.i + (l.pos ? 0 : 1), false]);
+  const wLose = [...G.wLose.slice(0, G.wLose.length - phi.length), ...phi.map(cl => [[Z, true], ...cl.map(falsifierN)])];
+  const K = { b: 'K', w: "K'" };
+  const terms = {};
+  for (const [side, lose] of [['b', wLose], ['w', G.bLose]]) {
+    terms[side] = lose.map(t => t.map(lit)).map(t => (t.length === 2 ? [...t, `¬${K[side]}`] : t));
+    const long = terms[side].find(t => t.length !== 3);
+    if (long) throw new Error(`the term ${long.join(' ∧ ')} has ${long.length} literals: only k = 3 is built so far`);
+    const many = terms[side].find(t => t.filter(l => l[0] !== '¬').length > 2);
+    if (many) throw new Error(`the term ${many.join(' ∧ ')} needs three set-state queens, which can be blocked (copyQBF first)`);
+  }
+  const ctrl = (nm, wh, constant = false) => {
+    const c = { name: nm, white: wh, ...(constant ? { constant: true } : {}) };
+    for (const side of ['b', 'w']) {
+      // in Black's frame White's controllers stand as found (Q's routes), Black's flipped (C's)
+      const q = (side === 'b') === wh, used = new Set(terms[side].flat()), routes = {};
+      if (q) { if (used.has(nm)) routes.v = nm; if (used.has(`¬${nm}`)) routes.notV = `¬${nm}`; }
+      else if (used.has(nm)) routes.c = nm;
+      if (!q && used.has(`¬${nm}`)) throw new Error(`¬${nm} in a term of ${side === 'b' ? 'Black' : 'White'}'s attack: its own C has no unset exit`);
+      c[side] = { routes, clock: !(constant && q) };
+    }
+    return c;
+  };
+  const vars = [...G.wVars, ...G.bVars].sort((a, b) => a - b);
+  return {
+    spacing,
+    controllers: [...vars.map(v => ctrl(name(v), white(v))), ctrl(K.w, false, true), ctrl(K.b, true, true)],
+    terms,
+    lines,
+  };
+}
+
+/**
+ * Where a line of settings ends (`spec.lines`): the move after which its mover's LOSE formula
+ * holds, which must be the last, and the first term that holds. Returns the frame of the attack
+ * ('b' for Black's, on W-LOSE; 'w' for White's, on B-LOSE) and the term.
+ */
+export function attackOf(spec, sets) {
+  const white = new Set(spec.controllers.filter(c => c.white).map(c => c.name));
+  const constant = new Set(spec.controllers.filter(c => c.constant).map(c => c.name));
+  const on = new Set();
+  const holds = (t) => t.every(l => (l[0] === '¬' ? !on.has(l.slice(1)) : on.has(l)));
+  for (const [i, v] of sets.entries()) {
+    const side = i % 2 ? 'b' : 'w', who = side === 'w' ? 'White' : 'Black';
+    if (!spec.controllers.some(c => c.name === v) || constant.has(v) || (side === 'w') !== white.has(v)) throw new Error(`move ${i + 1}: ${who} cannot set ${v}`);
+    if (on.has(v)) throw new Error(`move ${i + 1}: ${v} is already set`);
+    on.add(v);
+    const frame = side === 'w' ? 'b' : 'w', term = spec.terms[frame].findIndex(holds);
+    if (term >= 0) {
+      if (i !== sets.length - 1) throw new Error(`move ${i + 1}: ${who} loses at once by setting ${v}`);
+      return { frame, term };
+    }
+  }
+  throw new Error(`after ${sets.join(' ')} no term holds`);
+}
 
 /** Each side's controllers, in its own frame. */
 export function sideControllers(spec, side) {
@@ -627,32 +745,21 @@ export function checkClauses(F, { fight = false, only = null } = {}) {
 }
 
 /**
- * Intended lines, each from the first move to mate. White and Black set variables in turn, White
- * first (`sets`, each pushing its flip pawn), until the last setting makes a term true (term
- * `term` of the side's frame `frame`: Black's terms in 'b', White's in 'w'). Then its other side
- * attacks with the queens that carry it, each from home through its exit and stop to its island
- * and clause island, one queen after the other, and then through the altar to mate. The defender
- * answers the first queen's leaving by stepping onto E in that controller, runs that clock, and
- * takes back on the altar whenever it can (`recapture`; without, it only runs its clock).
- */
-export const LINES = {
-  // the QBF is true with x₀ = 1. White sets a₀ and Black sets y₀ (c₀); White ends (z), and
-  // Black, with no move that does not lose, sets d₀ too: c₀ ∧ d₀ ∧ ¬K′ holds, and White mates
-  win: { sets: ['a0', 'c0', 'z', 'd0'], frame: 'w', term: 0 },
-  // White sets x₀ = 0 instead and Black answers y₀ = 0. Whatever White does next loses; ending
-  // makes z ∧ ¬a₀ ∧ d₀ hold, and Black mates
-  lose: { sets: ['b0', 'd0', 'z'], frame: 'b', term: 4 },
-};
-
-/**
- * Plays an intended line (`LINES`) on the whole board, checking every move legal. Returns the
- * moves (as `legal` names them, each after its side), the attacker, and a tally: the attacker's
- * moves, the defender's clock moves and its captures on the altar, the clock's length, and
- * whether the attacker's last move mates. The attack's moves through the altar are found by
+ * Plays an intended line on the whole board, from the first move to mate, checking every move
+ * legal. White and Black set variables in turn, White first (`sets`, each pushing its flip pawn),
+ * until the last setting makes its mover's LOSE formula hold (`attackOf`). Then the other side
+ * attacks the term that holds with the queens that carry it, each from home through its exit and
+ * stop to its island and clause island, and then through the altar to mate. The defender answers
+ * the first queen's leaving by stepping onto E in that controller, runs that clock, and takes back
+ * on the altar whenever it can (`recapture`; without, it only runs its clock). Returns the moves
+ * (as `legal` names them, each after its side), the attacker, and a tally: the attacker's moves,
+ * the defender's clock moves and its captures on the altar, the clock's length, and whether the
+ * attacker's last move mates. The attack's moves through the altar are found by
  * `forces`, on the fewest moves that still force mate against every defence. `F`: the instance's
  * frames, if they are at hand.
  */
-export function playLine(I, { sets, frame: f, term, recapture = true }, F = frames(I)) {
+export function playLine(I, { sets, recapture = true }, F = frames(I)) {
+  const { frame: f, term } = attackOf(I.spec, sets);
   const N = I.N, o = f === 'b' ? 'w' : 'b';
   const realOf = { b: (s) => s, w: (s) => { const [x, y] = sqOf(s); return key(x, N - 1 - y); } };
   const real = realOf[f];
@@ -684,10 +791,11 @@ export function playLine(I, { sets, frame: f, term, recapture = true }, F = fram
     const r = S.routes.find(x => x.lit === lit), c = S.ctrls.find(x => x.name === r.ctrl);
     return { r, path: [key(...(r.route === 'c' ? c.L.c : c.L.h)), r.exit, r.stop, r.island, S.cisl.find(q => q.term === term && q.lit === lit).at].map(real) };
   });
-  const set = routes.filter(x => x.r.state === 'set'), first = set[0] ?? routes[0];
-  if (first.r.route === 'c') throw new Error(`the attack opens with ${first.r.lit}'s C: its clock is not the one played here`);
-  const order = [...set, ...routes.filter(x => x.r.state !== 'set')];
-  const moves = [...set.map(x => x.path.slice(0, 2)), ...order.map(x => x.path.slice(x.r.state === 'set' ? 1 : 0))];
+  // (the first a Q: the defender's clock played here is the one C runs once Q has gone)
+  const set = routes.filter(x => x.r.state === 'set'), first = set.find(x => x.r.route !== 'c') ?? set[0] ?? routes[0];
+  if (first.r.route === 'c') throw new Error(`the attack on ${S.terms[term].join(' ∧ ')} opens with a C: its clock is not the one played here`);
+  const out = [first, ...set.filter(x => x !== first)], order = [...out, ...routes.filter(x => x.r.state !== 'set')];
+  const moves = [...out.map(x => x.path.slice(0, 2)), ...order.map(x => x.path.slice(x.r.state === 'set' ? 1 : 0))];
   // the defender's clock in the controller the first queen leaves: the defender's C onto E,
   // along the leg's stations (sliding past the stop before the delay line, where it could wait),
   // then up its file to the junction in the defender's region
@@ -734,26 +842,26 @@ export function playLine(I, { sets, frame: f, term, recapture = true }, F = fram
     if (load(rows, def).getStatus().outcome === 'checkmate') { mate = true; line[line.length - 1] += '#'; break; }
     defend();
   }
-  return { line, attacker: att, attack, ticks, takes, clock: clock.length - 1, mate };
+  return { line, attacker: att, term: S.terms[term], attack, ticks, takes, clock: clock.length - 1, mate };
 }
 
 /**
- * Each intended line (`LINES`), with the defender taking back on the altar and without: the
- * attacker mates, with the defender's clock one move short.
+ * Each intended line of the instance (`spec.lines`), with the defender taking back on the altar
+ * and without: the attacker mates, with the defender's clock one move short.
  */
 export function checkLine(F, { only = null } = {}) {
   const errs = [];
   errs.info = [];
-  for (const [name, spec] of Object.entries(LINES)) {
+  for (const [name, sets] of Object.entries(F.I.spec.lines ?? {})) {
     for (const recapture of [true, false]) {
       const tag = `${name}, ${recapture ? 'taking back on the altar' : 'only running the clock'}`;
       if (only && !only.includes(name) && !only.includes(`${name}:${recapture ? 'recapture' : 'clock'}`)) continue;
       const t0 = Date.now();
-      const r = playLine(F.I, { ...spec, recapture }, F);
+      const r = playLine(F.I, { sets, recapture }, F);
       const who = r.attacker === 'w' ? 'White' : 'Black';
       if (!r.mate) errs.push(`${tag}: ${who} does not mate`);
       if (r.ticks !== r.clock - 1) errs.push(`${tag}: the defender's clock has made ${r.ticks} of its ${r.clock} moves`);
-      errs.info.push(`${tag}: ${who} mates on move ${r.line.filter(m => m.startsWith(`${r.attacker}:`)).length} (the attack ${r.attack} moves), the clock ${r.ticks} of ${r.clock} moves, ${r.takes} captures on the altar (${((Date.now() - t0) / 1000).toFixed(0)} s)`);
+      errs.info.push(`${tag}: ${r.term.join(' ∧ ')}; ${who} mates on move ${r.line.filter(m => m.startsWith(`${r.attacker}:`)).length} (the attack ${r.attack} moves), the clock ${r.ticks} of ${r.clock} moves, ${r.takes} captures on the altar (${((Date.now() - t0) / 1000).toFixed(0)} s)`);
     }
   }
   return errs;
@@ -763,17 +871,19 @@ export const PARTS = { static: checkStatic, windows: checkWindows, clocks: check
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const t0 = Date.now();
-  const I = buildInstance();
   const args = process.argv.slice(2);
   const opt = (name) => { const a = args.find(x => x.startsWith(`--${name}=`)); return a ? a.split('=')[1].split(',') : null; };
+  const q = opt('qbf')?.[0] ?? 'tiny';
+  if (!QBF[q]) throw new Error(`--qbf takes ${Object.keys(QBF).join(', ')}`);
+  const I = buildInstance(q === 'tiny' ? TINY : specOf(QBF[q]));
   if (args.includes('--show')) console.log(I.rows.join('\n'));
   else if (args.some(a => a === '--line' || a.startsWith('--line='))) {
     useEngine(process.env.LATTICE_ENGINE ?? 'fast');
-    const o = opt('line') ?? [], name = o.find(x => LINES[x]) ?? 'win';
-    if (o.some(x => !LINES[x] && x !== 'clock')) throw new Error(`--line takes a line (${Object.keys(LINES).join(', ')}) and clock`);
-    const r = playLine(I, { ...LINES[name], recapture: !o.includes('clock') });
+    const lines = I.spec.lines, o = opt('line') ?? [], name = o.find(x => lines[x]) ?? Object.keys(lines)[0];
+    if (o.some(x => !lines[x] && x !== 'clock')) throw new Error(`--line takes a line (${Object.keys(lines).join(', ')}) and clock`);
+    const r = playLine(I, { sets: lines[name], recapture: !o.includes('clock') });
     for (let i = 0; i < r.line.length; i += 2) console.log(`${String(i / 2 + 1).padStart(3)}. ${r.line[i].slice(2).padEnd(24)}${r.line[i + 1]?.slice(2) ?? ''}`);
-    console.log(`${r.mate ? 'mate' : 'no mate'}: the attack ${r.attack} moves, the defender's clock ${r.ticks} of ${r.clock} moves, ${r.takes} captures on the altar`);
+    console.log(`${r.mate ? 'mate' : 'no mate'}: the attack on ${r.term.join(' ∧ ')} ${r.attack} moves, the defender's clock ${r.ticks} of ${r.clock} moves, ${r.takes} captures on the altar`);
     if (!r.mate) process.exitCode = 1;
   } else if (opt('check')) {
     useEngine(process.env.LATTICE_ENGINE ?? 'fast');

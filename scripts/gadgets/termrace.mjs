@@ -97,11 +97,14 @@ export function attackWins({ t, k = 3, c = 3, lits, clock = k * t + c, first, pa
   return solve(true, 'H'.repeat(n), 'H'.repeat(n), set0, 0, tail, -1, -1, passes[0], passes[1], waits[0], waits[1], true);
 }
 
-/** The literal of variable `v` of the tiny instance in an attack by `attacker` ('w' or 'b'). */
+/**
+ * The literal of variable `v` in an attack by `attacker` ('w' or 'b'): White's are a_i, b_i, z and
+ * its unset constants K, K2; Black's c_i, d_i, K′ and K2′. A constant's pawn never pushes.
+ */
 export function lit(v, pos, set, attacker) {
-  const white = ['a0', 'b0', 'z', 'K'].includes(v);
+  const constant = v.startsWith('K'), white = /^[abz]/.test(v) || (constant && !v.endsWith("'"));
   const own = white === (attacker === 'w');
-  return { v, pos, set, kind: own ? 'same' : 'guarded', owner: own ? 'att' : 'def', pushable: !['K', "K'"].includes(v) };
+  return { v, pos, set, kind: own ? 'same' : 'guarded', owner: own ? 'att' : 'def', pushable: !constant };
 }
 
 /** Each case: an attacking term in a position that makes it true or false, and who should win. */
@@ -130,12 +133,40 @@ export function cases() {
   ];
 }
 
-/** Runs every case for each t in `ts`; returns the failures. */
-export function checkTermRace(ts = [2, 3, 4, 8], { c = 3, passes = [0, 0], waits = [0, 0], pushes = true } = {}) {
+/**
+ * Terms of four literals, for clauses of three (after the copy rewrite each clause has at most one
+ * of Black's literals): every term padded to four with unset constants, a second one (K2, K2′)
+ * for the terms of two. Each case as in `cases`.
+ */
+export function cases4() {
+  const W = (spec, vals) => spec.map(([v, pos]) => lit(v, pos, vals[v], 'b'));
+  const B = (spec, vals) => spec.map(([v, pos]) => lit(v, pos, vals[v], 'w'));
+  return [
+    ['W-LOSE a0 ∧ b0 ∧ ¬K ∧ ¬K2', W([['a0', true], ['b0', true], ['K', false], ['K2', false]], { a0: 1, b0: 1, K: 0, K2: 0 }), true],
+    ['W-LOSE c0 ∧ ¬a0 ∧ ¬b0 ∧ ¬K', W([['c0', true], ['a0', false], ['b0', false], ['K', false]], { c0: 1, a0: 0, b0: 0, K: 0 }), true],
+    ['W-LOSE a1 ∧ ¬a0 ∧ ¬b0 ∧ ¬K', W([['a1', true], ['a0', false], ['b0', false], ['K', false]], { a1: 1, a0: 0, b0: 0, K: 0 }), true],
+    ['W-LOSE z ∧ ¬a0 ∧ ¬b1 ∧ ¬a2', W([['z', true], ['a0', false], ['b1', false], ['a2', false]], { z: 1, a0: 0, b1: 0, a2: 0 }), true],
+    ['W-LOSE z ∧ ¬a0 ∧ ¬a1 ∧ d0', W([['z', true], ['a0', false], ['a1', false], ['d0', true]], { z: 1, a0: 0, a1: 0, d0: 1 }), true],
+    ['W-LOSE z ∧ ¬a0 ∧ d0 ∧ ¬K', W([['z', true], ['a0', false], ['d0', true], ['K', false]], { z: 1, a0: 0, d0: 1, K: 0 }), true],
+    ["B-LOSE c0 ∧ d0 ∧ ¬K' ∧ ¬K2'", B([['c0', true], ['d0', true], ["K'", false], ["K2'", false]], { c0: 1, d0: 1, "K'": 0, "K2'": 0 }), true],
+    ["B-LOSE c1 ∧ ¬c0 ∧ ¬d0 ∧ ¬K'", B([['c1', true], ['c0', false], ['d0', false], ["K'", false]], { c1: 1, c0: 0, d0: 0, "K'": 0 }), true],
+    ["B-LOSE a1 ∧ ¬c0 ∧ ¬d0 ∧ ¬K'", B([['a1', true], ['c0', false], ['d0', false], ["K'", false]], { a1: 1, c0: 0, d0: 0, "K'": 0 }), true],
+    // the same terms false: one literal fails
+    ['W-LOSE z ∧ ¬a0 ∧ ¬b1 ∧ ¬a2, b1 set', W([['z', true], ['a0', false], ['b1', false], ['a2', false]], { z: 1, a0: 0, b1: 1, a2: 0 }), false],
+    ['W-LOSE z ∧ ¬a0 ∧ ¬a1 ∧ d0, d0 unset', W([['z', true], ['a0', false], ['a1', false], ['d0', true]], { z: 1, a0: 0, a1: 0, d0: 0 }), false],
+    ['W-LOSE a0 ∧ b0 ∧ ¬K ∧ ¬K2, b0 unset', W([['a0', true], ['b0', true], ['K', false], ['K2', false]], { a0: 1, b0: 0, K: 0, K2: 0 }), false],
+    ["B-LOSE a1 ∧ ¬c0 ∧ ¬d0 ∧ ¬K', c0 set", B([['a1', true], ['c0', false], ['d0', false], ["K'", false]], { a1: 1, c0: 1, d0: 0, "K'": 0 }), false],
+    // three set-state queens: a clause with two of Black's literals, as before the copy rewrite
+    ['W-LOSE z ∧ ¬a0 ∧ c0 ∧ d1 (no copy)', W([['z', true], ['a0', false], ['c0', true], ['d1', true]], { z: 1, a0: 0, c0: 1, d1: 1 }), false],
+  ];
+}
+
+/** Runs every case (`cases`, or `cases4` with k = 4) for each t in `ts`; returns the failures. */
+export function checkTermRace(ts = [2, 3, 4, 8], { k = 3, c = 3, passes = [0, 0], waits = [0, 0], pushes = true } = {}) {
   const errs = [], rows = [];
-  for (const [name, lits, want] of cases()) {
+  for (const [name, lits, want] of k === 4 ? cases4() : cases()) {
     for (const t of ts) {
-      const r = attackWins({ t, c, lits, passes, waits, pushes });
+      const r = attackWins({ t, k, c, lits, passes, waits, pushes });
       if (r.win !== want) errs.push(`${name}, t = ${t}: the ${r.win ? 'attacker' : 'defender'} wins`);
       if (t === ts[ts.length - 1]) rows.push(`${name.padEnd(34)} ${r.win ? 'attacker' : 'defender'} wins${r.first ? ` (${r.win ? 'attacker' : 'defender'} starts: ${r.first})` : ''}`);
     }
@@ -154,5 +185,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   // our board's attack ends in 5 moves, not 3 (clausemate.mjs): clocks of kt + 5 moves
   const five = checkTermRace([2, 3, 4], { c: 5, waits: [3, 3] });
   console.log(five.length ? `FAIL (c = 5)\n  ${five.join('\n  ')}` : 'OK   the same with 5 moves after the queens arrive and clocks of kt + 5');
-  if (errs.length || waits.length || five.length) process.exitCode = 1;
+  // terms of four literals, for clauses of three, padded with unset constants
+  const four = checkTermRace([2, 3, 4], { k: 4, c: 5, waits: [3, 3] });
+  console.log(four.rows.join('\n'));
+  console.log(four.length ? `FAIL (k = 4)\n  ${four.join('\n  ')}` : 'OK   terms of four literals the same, the short ones padded with unset constants');
+  if (errs.length || waits.length || five.length || four.length) process.exitCode = 1;
 }

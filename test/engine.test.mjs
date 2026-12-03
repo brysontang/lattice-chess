@@ -28,7 +28,7 @@ import { check as checkDelays, stretch, checkDelay, DELAY_DOWN } from '../script
 import { compose as composeAttack, checkAttack } from '../scripts/gadgets/attack.mjs';
 import { check as checkFileClause } from '../scripts/gadgets/fileclause.mjs';
 import { buildEntry, checkEntry, V_ENTRY, CONSTANT_ENTRY, ISLAND_GATE } from '../scripts/gadgets/entry.mjs';
-import { buildInstance, frames, checkStatic, checkWindows } from '../scripts/gadgets/instance.mjs';
+import { buildInstance, frames, checkStatic, checkWindows, TINY, QBF, specOf, attackOf, copyQBF } from '../scripts/gadgets/instance.mjs';
 import { readFileSync } from 'node:fs';
 import { FIGURES } from '../scripts/figures.mjs';
 
@@ -486,6 +486,10 @@ test('PSPACE plan: the race of one attack — true terms win, false and three-se
   // clausemate.mjs), and clocks of kt + 5 moves give the same outcomes
   assert.deepEqual([...checkTermRace([2, 3, 4], { c: 5 })], []);
   assert.equal(attackWins({ t: 4, c: 5, lits, clock: 3 * 4 + 4 }).win, false);
+  // terms of four literals, for clauses of three, padded with unset constants: the same outcomes,
+  // and a clause with two of Black's literals still loses to blocking (`node
+  // scripts/gadgets/termrace.mjs` also lets the clock queens wait)
+  assert.deepEqual([...checkTermRace([2, 3, 4], { k: 4, c: 5 })], []);
 });
 
 test('PSPACE plan: the unset constant — a black pawn on p1 keeps the flip pawn from pushing, and Q leaves by eF', () => {
@@ -652,6 +656,60 @@ test('PSPACE plan: the tiny instance as one position (1422 x 1422): its layout, 
   } finally {
     useEngine(was);
   }
+});
+
+test('PSPACE plan: a two-round instance from its formula (2334 x 2334): its layout, only the controllers move, and every controller window passes its checks', () => {
+  // ∃x0 ∀y0 ∃x1 ∀y1 (x1 ∨ y0) ∧ (¬x1 ∨ ¬y0) ∧ (x0 ∨ y1); `node scripts/gadgets/instance.mjs
+  // --qbf=two --check=all --fight` checks the rest in place and plays its three lines
+  const was = useEngine('fast');
+  try {
+    const I = buildInstance(specOf(QBF.two));
+    assert.deepEqual([I.N, I.Y0], [2334, 1134]);
+    const layout = (S) => [S.routes.map(r => `${r.lit} ${r.x}`).join(', '), S.clocks.map(c => `${c.ctrl} ${c.x}`).join(', '), S.file.join(' '), S.ocdg, S.K, S.clash.length];
+    assert.deepEqual(layout(I.B), [
+      '¬a0 13, a0 19, ¬b0 79, b0 85, c0 139, d0 205, ¬a1 277, a1 283, ¬b1 343, b1 349, c1 403, d1 469, z 547, ¬K 673',
+      "a0 49, b0 115, c0 181, d0 247, a1 313, b1 379, c1 445, d1 511, z 577, K' 643",
+      '685 697 709 721 733 745 757 769 781 793 805 817', 1515, '815,2330', 0,
+    ]);
+    assert.deepEqual(layout(I.W), [
+      "¬c0 145, c0 151, ¬d0 211, d0 217, a1 271, b1 337, ¬c1 409, c1 415, ¬d1 475, d1 481, z 535, ¬K' 607",
+      'a0 49, b0 115, c0 181, d0 247, a1 313, b1 379, c1 445, d1 511, z 577, K 709',
+      '721 733 745 757 769 781 793', 1539, '791,2330', 0,
+    ]);
+    const F = frames(I);
+    assert.deepEqual([...checkStatic(F)], []);
+    assert.deepEqual([...checkWindows(F)], []);
+  } finally {
+    useEngine(was);
+  }
+});
+
+test('PSPACE plan: the spec of any QBF from its formula: the tiny one is TINY, and each intended line ends in the attack it was written for', () => {
+  assert.deepEqual(specOf(QBF.tiny), TINY);
+  const attacks = Object.entries(QBF).flatMap(([q, Q]) => {
+    const spec = specOf(Q);
+    return Object.entries(Q.lines).map(([name, sets]) => { const { frame, term } = attackOf(spec, sets); return `${q} ${name}: ${frame} ${spec.terms[frame][term].join(' ')}`; });
+  });
+  assert.deepEqual(attacks, [
+    "tiny win: w c0 d0 ¬K'", 'tiny lose: b z ¬a0 d0',
+    "two win: w c1 d1 ¬K'", 'two lose: b z ¬b1 c0', 'two early: w c1 ¬c0 ¬d0',
+  ]);
+  // a line must stop where its mover loses, set only its mover's variables, and end in a loss
+  assert.throws(() => attackOf(TINY, ['a0', 'c0', 'b0', 'd0']), /White loses at once by setting b0/);
+  assert.throws(() => attackOf(TINY, ['c0']), /White cannot set c0/);
+  assert.throws(() => attackOf(TINY, ['a0', "K'"]), /Black cannot set K'/);
+  assert.throws(() => attackOf(TINY, ['a0', 'c0']), /no term holds/);
+  // terms of four literals (a clause of three) are not built yet
+  const x = (i, pos = true) => ({ y: false, i, pos }), y = (i, pos = true) => ({ y: true, i, pos });
+  assert.throws(() => specOf({ n: 2, phi: [[x(0), x(1), y(0)]] }), /only k = 3/);
+  // a clause with two of Black's literals would need three set-state queens; the copy rewrite
+  // leaves one: ∃x0 ∀y0 ∃x1 ∀y1 (y0 ∨ ¬y1) becomes, over four rounds, (x1 ∨ ¬x3) with x1 = y0, x3 = y2
+  assert.throws(() => specOf({ n: 2, phi: [[y(0), y(1, false)]] }), /three set-state queens/);
+  assert.deepEqual(copyQBF({ n: 2, phi: [[y(0), y(1, false)]] }), {
+    n: 4,
+    phi: [[x(1), x(3, false)], [x(1), y(0, false)], [x(1, false), y(0)], [x(3), y(2, false)], [x(3, false), y(2)]],
+  });
+  assert.equal(specOf(copyQBF({ n: 2, phi: [[y(0), y(1, false)]] })).controllers.length, 4 * 4 + 3);
 });
 
 test('Hardness gadgets: fastboard, the engine for boards too big for the real one, plays exactly as the real engine (random positions, every move compared)', () => {

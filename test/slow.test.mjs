@@ -74,10 +74,10 @@ test('PSPACE plan: the tiny instance (1422 x 1422) plays both intended lines fro
     assert.deepEqual([...errs], []);
     const tally = errs.info.map(l => l.replace(/ \(\d+ s\)$/, ''));
     assert.deepEqual(tally, [
-      'win, taking back on the altar: White mates on move 21 (the attack 19 moves), the clock 16 of 17 moves, 2 captures on the altar',
-      'win, only running the clock: White mates on move 19 (the attack 17 moves), the clock 16 of 17 moves, 0 captures on the altar',
-      'lose, taking back on the altar: Black mates on move 20 (the attack 19 moves), the clock 16 of 17 moves, 2 captures on the altar',
-      'lose, only running the clock: Black mates on move 18 (the attack 17 moves), the clock 16 of 17 moves, 0 captures on the altar',
+      "win, taking back on the altar: c0 ∧ d0 ∧ ¬K'; White mates on move 21 (the attack 19 moves), the clock 16 of 17 moves, 2 captures on the altar",
+      "win, only running the clock: c0 ∧ d0 ∧ ¬K'; White mates on move 19 (the attack 17 moves), the clock 16 of 17 moves, 0 captures on the altar",
+      'lose, taking back on the altar: z ∧ ¬a0 ∧ d0; Black mates on move 20 (the attack 19 moves), the clock 16 of 17 moves, 2 captures on the altar',
+      'lose, only running the clock: z ∧ ¬a0 ∧ d0; Black mates on move 18 (the attack 17 moves), the clock 16 of 17 moves, 0 captures on the altar',
     ]);
   } finally {
     useEngine(was);

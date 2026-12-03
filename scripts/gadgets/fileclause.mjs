@@ -46,7 +46,7 @@ export const FILE_ALTAR_ROWS = [
 ];
 
 /**
- * The same with three recaptures, for four queens (`altar.py ... --b 3`): a bishop on (8,13),
+ * The same with three recaptures, for four queens (`altar.py ... --b 3`): a bishop on (10,13),
  * diagonally above A on the side away from the exit, takes back too. It touches A and sees neither
  * the file nor the exit.
  */
