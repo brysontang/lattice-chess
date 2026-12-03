@@ -50,7 +50,8 @@ only the queen.
 --cfile dx,dy (with --runs): C's channel makes its first stop at p0 + (dx,dy) and turns there down a
 file to the bottom of the board. Every square of the file must be empty and lost for a white
 queen, with Q at home or on the clock square; at the stop only C and Q move, and C only along its
-corridor (down the file, or back up the diagonal through p0) or where it is lost.
+corridor (down the file, or back up the diagonal through p0) or where it is lost. With --cguard, Q
+cannot follow C: once C has gone, a black queen on the turn is lost, and the diagonal stops there.
 --p0 x,y puts the flip pawn's square elsewhere than the middle of the board.
     python3 scripts/design/merged_controller.py h c G H ...   (separate clock squares)
     e.g.  python3 scripts/design/merged_controller.py 1,-3 0,-1 2,-3 --channels --margin 3
@@ -580,6 +581,14 @@ if '--runs' in sys.argv:
                     add(Not(e))
                 elif t not in croute:
                     add(Implies(e, can_capture(with_(SET, c=t, q=qpos), 'b', t)))
+        if '--cguard' in sys.argv:
+            # (--cguard) Q cannot follow C down its channel: once C has gone, a black queen on the
+            # turn is lost, and the diagonal does not run on past the turn
+            GROUP[0] = "cguard: the turn is lost for Q"
+            add(can_capture(with_(SET, c=None, q=CSTOP), 'w', CSTOP))
+            beyond = (CSTOP[0] + CDIR[0], CSTOP[1] + CDIR[1])
+            if in_window(beyond):
+                add(Not(Gd.empty(beyond, {})))
     GROUP[0] = 'runs: the clocks leave E'
     for st in (UNSET, SET):
         sf = eF if st is UNSET else eT
