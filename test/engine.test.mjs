@@ -20,6 +20,7 @@ import { check as checkSegments } from '../scripts/gadgets/segment.mjs';
 import { check as checkCrossings, checkCrossing, buildBoundary, switchDistances, CROSSINGS, buildGrid, checkGrid, checkCorridors } from '../scripts/gadgets/crossing.mjs';
 import { ALTAR, checkAltar } from '../scripts/gadgets/altar.mjs';
 import { MATE, MATE2, checkMate } from '../scripts/gadgets/mate.mjs';
+import { buildCdg, checkCdg, CDG_SMALL, CDG_LARGE } from '../scripts/gadgets/cdg.mjs';
 import { check as checkDelays, stretch, checkDelay, DELAY_DOWN } from '../scripts/gadgets/delay.mjs';
 import { compose as composeAttack, checkAttack } from '../scripts/gadgets/attack.mjs';
 import { check as checkFileClause } from '../scripts/gadgets/fileclause.mjs';
@@ -512,6 +513,15 @@ test('PSPACE plan: the coup de grace: a queen that reaches the junction of the l
   assert.deepEqual(checkMate(MATE), []);
   // one channel, two junctions: two clauses' exits side by side
   assert.deepEqual(checkMate(MATE2), []);
+});
+
+test('PSPACE plan: the coup de grace as a crossing region: a queen that stops on any junction of its diagonal mates', () => {
+  // one diagonal ending at White's king, files crossing it at islands, so that clocks can come up files
+  for (const spec of [CDG_SMALL, CDG_LARGE]) {
+    const C = buildCdg(spec);
+    assert.deepEqual(checkCdg(C), []);
+    assert.equal(C.junctions.length, spec.junctions.length);
+  }
 });
 
 test('PSPACE plan: delay lines of every length, by repeating a period of walls, hold a queen back move by move', () => {

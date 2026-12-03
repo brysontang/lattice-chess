@@ -30,9 +30,13 @@ and need Python 3 with `pip install z3-solver`. The JS engine and `npm test` do 
   junctions mates (`scripts/gadgets/mate.mjs`). The model has no king moves, so this script
   writes them out. `--junction` takes several distances, one junction per clause's exit on the
   one channel, and `--exitlen` ends the exits a few squares past their junctions.
+- `cdg_corner.py`: White's king at the top end of one diagonal of a crossing region, so that the
+  coup de grace can take files (`CDG_CORNER` in `scripts/gadgets/cdg.mjs`); the region is read
+  from a JSON file of rows, with the king already placed.
 - `turn.py`: a turn in a black queen's corridor through White's wall, up a diagonal to a corner
   stop and on up a file (`HOSTILE_TURN` in `scripts/gadgets/segment.mjs`); `--local` keeps the
-  diagonal below the corner in plain wall.
+  diagonal below the corner in plain wall. `--then -1,1` turns a diagonal into the other diagonal
+  (`ZIGZAG_TURN`); a file into a diagonal is unsat.
 - `paired_controller.py`, `paired_layouts.py`: the one-way controller, a pair of variables that
   share one target so that only one of them can be set, and the filter of its layouts. z3 finds
   no walls for any layout that passes the filter (docs/PSPACE-PLAN.md, "Two-literal terms");

@@ -103,6 +103,7 @@ npm run crosscheck
 │       ├── altar.mjs         # Altars: a clause's queens fight their way past a pawn
 │       ├── delay.mjs         # Delay lines of any length
 │       ├── mate.mjs          # The coup-de-grace channel: a queen at a junction mates
+│       ├── cdg.mjs           # The coup de grace as a crossing region, so that files reach it
 │       ├── attack.mjs        # One clause's attack end to end
 │       ├── fileclause.mjs    # A clause file from a crossing region up to its altar
 │       ├── region.mjs        # A crossing region for a list of terms, with altars and mate

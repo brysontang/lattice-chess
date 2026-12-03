@@ -222,10 +222,46 @@ export const HOSTILE_TURN = {
   corner: '13,12',
 };
 
-/** Engine check of the turn: nobody moves, and the corner is the corridor's only stop. */
+/**
+ * A zigzag corner: a black queen's corridor through White's wall runs up and to the right from a
+ * stop E0 = (5,5) to the corner (9,9), where the queen stops, and on up and to the left
+ * (`scripts/design/turn.py --first 1,1 --then -1,1 --legs 4,5 --size 17`, 32 seconds). A file
+ * cannot turn into a diagonal, but a diagonal can turn into another, so a clock that leaves its
+ * clock square on a diagonal can zigzag, with delay pieces on its legs, before it turns into a file
+ * (docs/PSPACE-PLAN.md, "Clocks").
+ */
+export const ZIGZAG_TURN_ROWS = [
+  'PPPPPPPPPPPPPPPPK',
+  'PPP.BRRPPPPPPPPPP',
+  'PPPB.BP.pPPPPPPPP',
+  'PPRPB.P.P.PPPPPPP',
+  'PPRPPB.BPBPPPPPPP',
+  'PPPBPPB.BRRPPPPPP',
+  'PPPPBRPB.BRRPPPPP',
+  'PPPPPRRPB.BPPPPPP',
+  'PPPPRBRP.BRRPPPPP',
+  'PPPRP.B.BPBBPPPPP',
+  'PPPRRB.BPRBPPPPPP',
+  'PPPRB.BPRRPPPPPPP',
+  'PPPPRBRRPPPPPPPPP',
+  'PPPPBPPRPPPPPPPPP',
+  'PPPPPPPPPPPPPPPPP',
+  'ppppppppppppppppp',
+  'kpppppppppppppppp',
+];
+
+export const ZIGZAG_TURN = {
+  rows: ZIGZAG_TURN_ROWS,
+  corridor: '5,5 6,6 7,7 8,8 9,9 8,10 7,11 6,12 5,13 4,14'.split(' '),
+  corner: '9,9',
+  stops: '5,5 9,9',
+};
+
+/** Engine check of a turn: nobody moves, and the corner (and E0, where given) are the corridor's only stops. */
 export function checkTurn(T = HOSTILE_TURN) {
   const { errs, stops } = checkCorridors(T.rows, T.corridor);
-  if (stops.join(' ') !== T.corner) errs.push(`stops ${stops.join(' ')}, not just the corner ${T.corner}`);
+  const want = T.stops ?? T.corner;
+  if (stops.join(' ') !== want) errs.push(`stops ${stops.join(' ')}, not just ${want}`);
   return errs;
 }
 
@@ -239,9 +275,11 @@ export function check({ quiet = false, N = 20 } = {}) {
     ok &&= errs.length === 0;
     if (!quiet || errs.length) console.log(`${errs.length ? 'FAIL' : 'OK  '} ${f.name}${errs.length ? '\n  ' + errs.join('\n  ') : ''}`);
   }
-  const terrs = checkTurn();
-  ok &&= terrs.length === 0;
-  if (!quiet || terrs.length) console.log(`${terrs.length ? 'FAIL' : 'OK  '} hostile turn, diagonal then file${terrs.length ? '\n  ' + terrs.join('\n  ') : ''}`);
+  for (const [name, T] of [['hostile turn, diagonal then file', HOSTILE_TURN], ['zigzag corner, diagonal then diagonal', ZIGZAG_TURN]]) {
+    const terrs = checkTurn(T);
+    ok &&= terrs.length === 0;
+    if (!quiet || terrs.length) console.log(`${terrs.length ? 'FAIL' : 'OK  '} ${name}${terrs.length ? '\n  ' + terrs.join('\n  ') : ''}`);
+  }
   return ok;
 }
 
