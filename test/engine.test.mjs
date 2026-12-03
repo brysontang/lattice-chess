@@ -409,6 +409,8 @@ test('PSPACE plan: blocking — a queen on its exit shuts the other in, and one 
 test('PSPACE plan: the race of one attack — true terms win, false and three-set terms lose, set-state queens go first', () => {
   // termrace.mjs: blocking, clocks, flips and the detour, searched exhaustively (docs/PSPACE-PLAN.md, "Blocking")
   assert.deepEqual([...checkTermRace([2, 3, 4])], []);
+  // clock queens that wait, back along their legs or into a controller's gap, change nothing
+  assert.deepEqual([...checkTermRace([2, 3], { waits: [2, 2] })], []);
   const byName = Object.fromEntries(termRaceCases().map(([n, lits]) => [n, lits]));
   // with two set-state literals, opening with the unset one loses; either set one wins
   const lits = byName['W-LOSE z ∧ ¬a0 ∧ d0'];

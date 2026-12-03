@@ -433,12 +433,13 @@ export const CONTROLLER_PARTED_LEGS = {
  * channel's state, with C at home or on the clock square. Where Black can take back, the square is
  * listed in `answerable` (the queen is lost all the same).
  */
-export function checkControllerParted({ quiet = false, rows = CONTROLLER_PARTED_ROWS, legs = CONTROLLER_PARTED_LEGS } = {}) {
+export function checkControllerParted({ quiet = false, rows = CONTROLLER_PARTED_ROWS, legs = CONTROLLER_PARTED_LEGS, legged = [] } = {}) {
   const L = CONTROLLER_PARTED_LAYOUT;
   const r = checkMerged(rows, L, { relaxed: true, captures: true, clean: false, channels: false });
   r.answerable = [];
   const stops = runStops(rows, L);
-  for (const [k, v] of Object.entries(stops)) if (!v.length) r.push(`no first stop for ${k}`);
+  // (a clock in `legged` has a leg of its own, which `checkClockLeg` in clock.mjs checks instead)
+  for (const [k, v] of Object.entries(stops)) if (!v.length && !legged.some(n => k.startsWith(n))) r.push(`no first stop for ${k}`);
   for (const [name, { stop }] of Object.entries(legs)) if (!stops[name].includes(stop)) r.push(`${stop} is not a first stop of ${name}`);
   const SET = { [key(L.p0)]: '.', [key(L.p1)]: 'P' };
   for (const [name, { leg }] of Object.entries(legs)) {
@@ -506,9 +507,9 @@ export const CONTROLLER_CFILE_LEG = { stop: '7,7', leg: ['7,6', '7,5', '7,4', '7
  * and White only C, and C only down its file, back up its diagonal or where it is lost; and once C
  * has gone, a black queen on the turn is lost at once and the diagonal ends there.
  */
-export function checkControllerCFile({ quiet = false, rows = CONTROLLER_CFILE_ROWS, legs = CONTROLLER_PARTED_LEGS } = {}) {
+export function checkControllerCFile({ quiet = false, rows = CONTROLLER_CFILE_ROWS, legs = CONTROLLER_PARTED_LEGS, legged = [] } = {}) {
   const L = CONTROLLER_PARTED_LAYOUT, { stop, leg } = CONTROLLER_CFILE_LEG;
-  const r = checkControllerParted({ quiet: true, rows, legs });
+  const r = checkControllerParted({ quiet: true, rows, legs, legged });
   if (!runStops(rows, L).C.includes(stop)) r.push(`${stop} is not a first stop of C`);
   const SET = { [key(L.p0)]: '.', [key(L.p1)]: 'P' };
   const cAt = (s, qE) => variant(rows, { ...SET, [key(L.c)]: '.', [s]: 'Q', ...(qE ? { [key(L.h)]: '.', [key(L.E)]: 'q' } : {}) });
@@ -607,9 +608,9 @@ export const CONTROLLER_V_LEGS = {
  * at once, and C from home reaches neither the corner nor the file above it (`reached`: the v
  * squares it does reach).
  */
-export function checkControllerV({ quiet = false } = {}) {
-  const rows = CONTROLLER_V_ROWS, L = CONTROLLER_PARTED_LAYOUT, { corner, leg } = CONTROLLER_V_LEGS.v;
-  const r = checkControllerCFile({ quiet: true, rows, legs: CONTROLLER_V_LEGS });
+export function checkControllerV({ quiet = false, rows = CONTROLLER_V_ROWS, legged = [] } = {}) {
+  const L = CONTROLLER_PARTED_LAYOUT, { corner, leg } = CONTROLLER_V_LEGS.v;
+  const r = checkControllerCFile({ quiet: true, rows, legs: CONTROLLER_V_LEGS, legged });
   const SET = { [key(L.p0)]: '.', [key(L.p1)]: 'P' };
   const [ex] = L.eT;
   const route = new Set([...leg, '13,13', '14,14', key(L.eT)]);

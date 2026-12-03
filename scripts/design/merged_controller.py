@@ -63,8 +63,12 @@ from the last square of the one before, its last delay piece or (D = 0) an empty
 queen stops. With the other queen gone, the clock queen is safe on the clock square and on each
 delay piece and corner, also from the other queen on its exit or on a stop of its route; the other
 side's walls stay still; and the clock queen can go on to the next piece or corner, go back to one
-it has passed, to the clock square or home, or move only where it is lost. --window takes several
-rectangles separated by ';'.
+it has passed, to the clock square or home, or move only where it is lost. Black's clock is
+checked set only (C can only leave a set controller). --bgap and --wgap list squares x,y;x,y
+(in order) whose pieces the clock queen may take for free, one after the other: the gap a
+controller cannot close (docs/PSPACE-PLAN.md, "Clocks"). The leg is checked with each prefix of
+them eaten, and the queen on each eaten one is safe and can only go back, take the next one, or
+move where it is lost. --window takes several rectangles separated by ';'.
     python3 scripts/design/merged_controller.py h c G H ...   (separate clock squares)
     e.g.  python3 scripts/design/merged_controller.py 1,-3 0,-1 2,-3 --channels --margin 3
 """
@@ -82,7 +86,7 @@ def parse(s):
 # A layout is given relative to the flip pawn's square p0 = (0,0), as listed by
 # controller_layouts.py: Q's home h, C's home c and the clock square E. The exits are on the file
 # beside the pawn: eT = (dx,1), eF = (dx,2) with dx = +1 or -1, taken from h's side.
-args = [a for i, a in enumerate(sys.argv[1:], 1) if not a.startswith('--') and sys.argv[i - 1] not in ('--margin', '--fix', '--size', '--runs', '--vdir', '--ndir', '--part', '--partopen', '--base', '--window', '--vturn', '--p0', '--cfile', '--bclock', '--wclock')]
+args = [a for i, a in enumerate(sys.argv[1:], 1) if not a.startswith('--') and sys.argv[i - 1] not in ('--margin', '--fix', '--size', '--runs', '--vdir', '--ndir', '--part', '--partopen', '--base', '--window', '--vturn', '--p0', '--cfile', '--bclock', '--wclock', '--bgap', '--wgap')]
 RELAXED = '--relaxed' in sys.argv
 CAPTURES = '--captures' in sys.argv
 CLEAN = '--clean' in sys.argv
@@ -201,6 +205,9 @@ for opt, side in (('--bclock', 'b'), ('--wclock', 'w')):
         CLOCKS[side] = {'start': start, 'pass': passes, 'stations': stations, 'rest': rest,
                         'dels': [q for q, k_ in stations if k_ == 'del'],
                         'corners': [q for q, k_ in stations if k_ == 'corner']}
+# (--bgap / --wgap) squares whose pieces the clock queen may take for free, in order
+GAPS = {side: [parse(t) for t in sys.argv[sys.argv.index(opt) + 1].split(';')]
+        for opt, side in (('--bgap', 'b'), ('--wgap', 'w')) if opt in sys.argv}
 fset = set(free)
 for side, L in CLOCKS.items():
     for q in L['pass'] + L['corners'] + L['rest']:
@@ -325,10 +332,11 @@ def via(f, t, sqs):
     return any((f[0] + i * sx, f[1] + i * sy) in sqs for i in range(1, n))
 
 
-def quiet_only(over, side, allowed, vacated, exempt=(), lose_ok=None):
-    """Moves only from `allowed`, or (relaxed) into or through vacated squares. No captures, except
-    on `exempt`, and except that the piece on a square of `lose_ok` (a dict square -> letter) may
-    capture where the other side can take it back at once (it is lost)."""
+def quiet_only(over, side, allowed, vacated, exempt=(), lose_ok=None, pawns_only=False):
+    """Moves only from `allowed`, or (relaxed) into or through vacated squares (with `pawns_only`,
+    only a pawn's: a piece could go back and forth, waiting as long as it likes). No captures,
+    except on `exempt`, and except that the piece on a square of `lose_ok` (a dict square ->
+    letter) may capture where the other side can take it back at once (it is lost)."""
     lose_ok = lose_ok or {}
     other = 'b' if side == 'w' else 'w'
     for (f, t), e in groups(over, side).items():
@@ -343,6 +351,8 @@ def quiet_only(over, side, allowed, vacated, exempt=(), lose_ok=None):
     for (f, t), e in groups(over, side).items():
         if f not in allowed and not (RELAXED and via(f, t, vacated)):
             add(Not(e), f'{f} moves')
+        elif f not in allowed and pawns_only:
+            add(Implies(e, Gd.is_(Gd.content(f, over), [CODE['P'], CODE['p']])), f'{f} waits')
 
 
 for state, F, safe, guarded in ((UNSET, p0, eF, eT), (SET, p1, eT, eF)):
@@ -682,6 +692,11 @@ if '--runs' in sys.argv:
             pick('B' + ('u' if st is UNSET else 's'), runs(H, UP), lambda t, st=st: And(
                 Not(can_capture(with_(st, c=None, q=t), 'w', t))))
 
+def far_rest(L, t):
+    """A square of the leg's run-on with no free square next to it: plain wall decides it."""
+    return t in L['rest'] and t not in fset and not any((t[0] + a, t[1] + b) in fset for a in (-1, 0, 1) for b in (-1, 0, 1))
+
+
 for side, L in CLOCKS.items():
     # The clock legs (--bclock, --wclock). Once the other queen has gone, the clock queen leaves
     # its clock square along the leg: it slides past the empty squares, eats the delay pieces one
@@ -696,14 +711,17 @@ for side, L in CLOCKS.items():
     start, stations = L['start'], L['stations']
     name = "Black's clock" if side == 'b' else "White's clock"
     ohome = c if side == 'b' else h
-    GROUP[0] = f'{name}: the leg'
     for q in L['pass'] + L['corners'] + L['rest']:
         if q in fset:
+            GROUP[0] = f'{name}: the leg, {q} empty'
             add(Gd.empty(q, {}))
-    for q in L['dels']:
+    gaps = GAPS.get(side, [])
+    for q in L['dels'] + gaps:
         if q in fset:
+            GROUP[0] = f'{name}: the leg, {q} holds a piece to eat'
             add(Gd.is_(Gd.content(q, {}), WHITE if side == 'b' else BLACK))
-    for st in (UNSET, SET):
+    # (C only leaves a set controller, so Black's clock only runs in one)
+    for st in ((SET,) if side == 'b' else (UNSET, SET)):
         stn = 'unset' if st is UNSET else 'set'
         # where the other queen may stand once it has left: its exit and the stops of its routes
         if side == 'b':
@@ -721,24 +739,37 @@ for side, L in CLOCKS.items():
             for s_ in eaten:
                 o[s_] = '.'
             return o
-        for i in range(-1, len(stations)):
-            qsq = start if i < 0 else stations[i][0]
+        # each position of the queen: on the clock square or a station of the leg, with each prefix
+        # of the gap eaten; or on an eaten square of the gap, before it has gone down the leg
+        spots = []
+        for k in range(len(gaps) + 1):
+            gap = gaps[:k]
+            for i in range(-1, len(stations)):
+                spots.append((start if i < 0 else stations[i][0], i, gap))
+            for m in range(k):
+                spots.append((gap[m], -1, gap))
+        for qsq, i, gap in spots:
             passed = stations[:max(i, 0)]
-            eaten = [q for q, k_ in passed if k_ == 'del']
+            eaten = [q for q, k_ in passed if k_ == 'del'] + [q for q in gap if q != qsq]
             o = place(qsq, eaten)
-            vacated = {h, c} | set(eaten) | ({start} if i >= 0 else set())
-            nxt, nkind = stations[i + 1] if i + 1 < len(stations) else (None, None)
-            ok = {q for q, _ in passed} | {start, h if side == 'b' else c}
-            GROUP[0] = f'{name}, {stn}: the queen on {qsq} is safe'
+            # (a pawn may push into a square of the gap, but nothing may move into the square of an
+            # eaten delay piece: a long delay line would give a waiting move for each piece)
+            vacated = {h, c} | {q for q in set(eaten) if q in gaps} | ({start} if qsq != start else set())
+            on_gap = qsq in gap
+            nxt, nkind = (None, None) if on_gap or i + 1 >= len(stations) else stations[i + 1]
+            ok = {q for q, _ in passed} | {start, h if side == 'b' else c} | set(gap)
+            tg = f' (the gap {";".join(f"{a},{b}" for a, b in gap)} eaten)' if gap else ''
+            GROUP[0] = f'{name}, {stn}: the queen on {qsq} is safe{tg}'
             add(Not(can_capture(o, other, qsq)))
             for wsq in watchers:
                 add(Not(can_capture(place(qsq, eaten, wsq), other, qsq)), f'watched from {wsq}')
-            GROUP[0] = f'{name}, {stn}: the queen on {qsq}, the other side still'
-            quiet_only(o, other, {p0} if (other == 'w' and st is UNSET) else set(), vacated)
-            GROUP[0] = f'{name}, {stn}: the queen on {qsq} runs on or is lost'
-            # (unset, White's flip pawn may still push)
+            GROUP[0] = f'{name}, {stn}: the queen on {qsq}, the other side still{tg}'
+            quiet_only(o, other, {p0} if (other == 'w' and st is UNSET) else set(), vacated, pawns_only=True)
+            GROUP[0] = f'{name}, {stn}: the queen on {qsq} runs on or is lost{tg}'
+            # (unset, White's flip pawn may still push; the next piece of the gap is free)
+            ex = ({nxt} if nkind == 'del' else set()) | ({gaps[len(gap)]} if len(gap) < len(gaps) else set())
             quiet_only(o, me, {qsq} | ({p0} if (me == 'w' and st is UNSET) else set()), vacated,
-                       exempt={nxt} if nkind == 'del' else (), lose_ok={qsq: qch})
+                       exempt=ex, lose_ok={qsq: qch}, pawns_only=True)
             if nxt:
                 can(o, me, qsq, nxt)
             # a quiet move off the leg loses the queen, unless it goes to the other queen's home or
@@ -746,9 +777,10 @@ for side, L in CLOCKS.items():
             # leaving has made safe, inside the controller (a released queen's extra moves)
             guarded_ = groups(st, other)
             for (f, t), e in groups(o, me).items():
-                # (rest squares outside the window stand for the line's run on through plain wall,
-                # where it is lost by construction; at the board's edge it is not)
-                if f == qsq and t not in ok and t != nxt and t != ohome and not (t in L['rest'] and t not in fset):
+                # (rest squares away from the window stand for the line's run on through plain wall,
+                # where it is lost by construction; at the board's edge it is not. Next to the
+                # window, the pawns that would take there may be z3's to place, so those count)
+                if f == qsq and t not in ok and t != nxt and t != ohome and not far_rest(L, t):
                     after = dict(o)
                     after[qsq], after[t] = '.', qch
                     freed = guarded_.get((ohome, t), False)

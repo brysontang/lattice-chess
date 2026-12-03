@@ -32,9 +32,13 @@ import { pathToFileURL } from 'node:url';
  * literals: { pos: positive literal?, set: is its variable set at the start?, kind: 'guarded'
  * (both exits) or 'same' (only the set exit), owner: 'att' or 'def' (who may push its pawn),
  * pushable }. Returns { win, first } with the attacker's first winning move, if any. With `first`,
- * the attacker must open with that move (such as 'launch 1').
+ * the attacker must open with that move (such as 'launch 1'). `passes` = [a, d] lets the attacker
+ * pass up to a times and the defender up to d times (waiting moves elsewhere on the board).
+ * `waits` = [a, d] lets a side's clock queen, once on E, wait up to a (or d) times: it goes back
+ * along its leg, or into the gap of a controller's clock (docs/PSPACE-PLAN.md, "Clocks"). With
+ * `pushes`, its first wait also gives the other side one pass (its pawn push into the gap).
  */
-export function attackWins({ t, k = 3, lits, clock = k * t + 3, first }) {
+export function attackWins({ t, k = 3, lits, clock = k * t + 3, first, passes = [0, 0], waits = [0, 0], pushes = true }) {
   const n = lits.length, tail = (k - n) * t + 3;
   const memo = new Map();
   const truth = (i, set) => (set[i] === '1') === lits[i].pos;
@@ -43,8 +47,12 @@ export function attackWins({ t, k = 3, lits, clock = k * t + 3, first }) {
   // d[i]: the defender's queen: H home, E on E running the clock, X on its exit (blocking)
   // W: route moves still to make by queens that have left; T: moves after they have all arrived;
   // Ra, Rd: moves left on the attacker's and the defender's clock (-1 before it starts)
-  function moves(att, q, d, set, W, T, Ra, Rd) {
+  // Pa, Pd: passes left; Wa, Wd: waits left for a clock queen on E
+  function moves(att, q, d, set, W, T, Ra, Rd, Pa, Pd, Wa, Wd) {
     const out = [];
+    if (att ? Pa > 0 : Pd > 0) out.push(['pass', att ? { Pa: Pa - 1 } : { Pd: Pd - 1 }]);
+    if (att && Wa > 0 && q.includes('E')) out.push(['wait', { Wa: Wa - 1, ...(pushes && Wa === waits[0] ? { Pd: Pd + 1 } : {}) }]);
+    if (!att && Wd > 0 && d.includes('E')) out.push(['wait', { Wd: Wd - 1, ...(pushes && Wd === waits[1] ? { Pa: Pa + 1 } : {}) }]);
     for (let i = 0; i < n; i++) {
       const L = lits[i];
       if (att) {
@@ -65,18 +73,18 @@ export function attackWins({ t, k = 3, lits, clock = k * t + 3, first }) {
     } else if (Rd > 0) out.push(['tick', { Rd: Rd - 1 }]);
     return out;
   }
-  function solve(att, q, d, set, W, T, Ra, Rd, root = false) {
-    const id = `${+att}${q}${d}${set},${W},${T},${Ra},${Rd}`;
+  function solve(att, q, d, set, W, T, Ra, Rd, Pa, Pd, Wa, Wd, root = false) {
+    const id = `${+att}${q}${d}${set},${W},${T},${Ra},${Rd},${Pa},${Pd},${Wa},${Wd}`;
     if (!root && memo.has(id)) return memo.get(id);
     let res = null;
-    const ms = moves(att, q, d, set, W, T, Ra, Rd).filter(([name]) => !root || first === undefined || name === first);
-    if (!ms.length) res = att ? { win: false } : solve(true, q, d, set, W, T, Ra, Rd); // the defender waits
+    const ms = moves(att, q, d, set, W, T, Ra, Rd, Pa, Pd, Wa, Wd).filter(([name]) => !root || first === undefined || name === first);
+    if (!ms.length) res = att ? { win: false } : solve(true, q, d, set, W, T, Ra, Rd, Pa, Pd, Wa, Wd); // the defender waits
     for (const [name, c] of ms) {
-      const s = { q, d, set, W, T, Ra, Rd, ...c };
+      const s = { q, d, set, W, T, Ra, Rd, Pa, Pd, Wa, Wd, ...c };
       let win;
       if (att && (s.Ra === 0 || (s.T === 0 && s.W === 0 && [...s.q].every(x => x === 'L')))) win = true;
       else if (!att && s.Rd === 0) win = false;
-      else win = solve(!att, s.q, s.d, s.set, s.W, s.T, s.Ra, s.Rd).win;
+      else win = solve(!att, s.q, s.d, s.set, s.W, s.T, s.Ra, s.Rd, s.Pa, s.Pd, s.Wa, s.Wd).win;
       if (att && win) { res = { win: true, first: name }; break; }
       if (!att && !win) { res = { win: false, first: name }; break; }
     }
@@ -85,7 +93,7 @@ export function attackWins({ t, k = 3, lits, clock = k * t + 3, first }) {
     return res;
   }
   const set0 = lits.map(l => (l.set ? '1' : '0')).join('');
-  return solve(true, 'H'.repeat(n), 'H'.repeat(n), set0, 0, tail, -1, -1, true);
+  return solve(true, 'H'.repeat(n), 'H'.repeat(n), set0, 0, tail, -1, -1, passes[0], passes[1], waits[0], waits[1], true);
 }
 
 /** The literal of variable `v` of the tiny instance in an attack by `attacker` ('w' or 'b'). */
@@ -122,11 +130,11 @@ export function cases() {
 }
 
 /** Runs every case for each t in `ts`; returns the failures. */
-export function checkTermRace(ts = [2, 3, 4, 8]) {
+export function checkTermRace(ts = [2, 3, 4, 8], { passes = [0, 0], waits = [0, 0], pushes = true } = {}) {
   const errs = [], rows = [];
   for (const [name, lits, want] of cases()) {
     for (const t of ts) {
-      const r = attackWins({ t, lits });
+      const r = attackWins({ t, lits, passes, waits, pushes });
       if (r.win !== want) errs.push(`${name}, t = ${t}: the ${r.win ? 'attacker' : 'defender'} wins`);
       if (t === ts[ts.length - 1]) rows.push(`${name.padEnd(34)} ${r.win ? 'attacker' : 'defender'} wins${r.first ? ` (${r.win ? 'attacker' : 'defender'} starts: ${r.first})` : ''}`);
     }
@@ -139,5 +147,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const errs = checkTermRace();
   console.log(errs.rows.join('\n'));
   console.log(errs.length ? `FAIL\n  ${errs.join('\n  ')}` : 'OK   every true term wins for the attacker, every false or three-set term for the defender');
-  if (errs.length) process.exitCode = 1;
+  // clock queens that wait (back along the leg, or into a controller's gap) change nothing
+  const waits = checkTermRace([2, 3, 4], { waits: [3, 3] });
+  console.log(waits.length ? `FAIL (waits)\n  ${waits.join('\n  ')}` : 'OK   the same when each clock queen may wait three times, its first wait giving a pawn push');
+  if (errs.length || waits.length) process.exitCode = 1;
 }

@@ -140,3 +140,114 @@ export function checkClockLeg(rows, L, side, leg, { watchers = {}, upTo = Infini
   }
   return errs;
 }
+
+/**
+ * Every position a clock can reach, explored. From the clock queen on E with the other queen
+ * gone (set only for Black's clock: C only leaves a set controller), either side may make, in any
+ * order (the other may be passing elsewhere on the board):
+ * - a move of the clock queen on to the next station of the leg, back to a square it has stood on
+ *   (E, a station it has passed, a square of the gap), or a capture on a square of `gaps`, the
+ *   pieces it can take for free (docs/PSPACE-PLAN.md, "Clocks");
+ * - a quiet move of any other piece into or through a square that has been emptied (a square that
+ *   is not empty with both queens at home), such as a pawn push into the gap.
+ * In every position reached, the clock queen is safe, also from the other queen standing on one of
+ * `watchers[state]`, and cannot take it there but where it is lost; neither side can capture but
+ * as above; the clock queen can go on along the leg from the last station it has passed; and every
+ * other move of the clock queen loses it at once, goes home or to a square the other queen guards
+ * from home (a released queen's extra moves, inside the controller, `checkControllerV`'s), or runs
+ * on into the leg's rest from index `upTo` on. Returns the errors, with `answerable` (squares where
+ * the other side's capture can be answered) and `positions` (how many were explored).
+ */
+export function exploreClock(rows, L, side, leg, { watchers = {}, gaps = [], upTo = Infinity, states = side === 'b' ? ['set'] : ['unset', 'set'], maxPositions = 20000 } = {}) {
+  const errs = [];
+  errs.answerable = [];
+  errs.positions = 0;
+  let path = [];
+  const note = (msg) => {
+    if (errs.includes(msg)) return;
+    errs.push(msg);
+    if (!errs.path) errs.path = path;
+  };
+  const N = rows.length;
+  const me = side, other = side === 'b' ? 'w' : 'b';
+  const qch = side === 'b' ? 'q' : 'Q', och = side === 'b' ? 'Q' : 'q';
+  const E = key(L.E), h = key(L.h), c = key(L.c), p0 = key(L.p0), p1 = key(L.p1);
+  const home = side === 'b' ? h : c, otherHome = side === 'b' ? c : h;
+  const at = (b, s) => { const [x, y] = sqOf(s); return b[N - 1 - y][x]; };
+  const apply = (b, m) => variant(b, { [m.from]: '.', [m.to]: at(b, m.from) });
+  const far = new Set(leg.rest.slice(upTo));
+  const name = side === 'b' ? "Black's clock" : "White's clock", oname = other === 'w' ? 'White' : 'Black';
+  for (const stn of states) {
+    const base = variant(rows, stn === 'set' ? { [p0]: '.', [p1]: 'P' } : {});
+    const freed = new Set([otherHome, ...legal(base, other).map(parseMove).filter(m => m.from === otherHome && !m.cap).map(m => m.to)]);
+    const flip = (who, m) => who === 'w' && stn === 'unset' && m.from === p0 && m.to === p1 && !m.cap;
+    const eatenOf = (b) => leg.dels.filter(q => at(b, q) === '.' && !gaps.includes(q));
+    const vacatedOf = (b) => {
+      const out = [];
+      for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (base[N - 1 - y][x] !== '.' && b[N - 1 - y][x] === '.') out.push(`${x},${y}`);
+      return out;
+    };
+    const seen = new Set(), queue = [];
+    let cur = [];
+    const visit = (b, qsq, i, mv = null) => {
+      const id = `${b.join('')}|${qsq}|${i}`;
+      if (!seen.has(id)) { seen.add(id); queue.push([b, qsq, i, mv ? [...cur, mv] : []]); }
+    };
+    visit(variant(base, { [home]: '.', [otherHome]: '.', [E]: qch }), E, 0);
+    while (queue.length) {
+      if (seen.size > maxPositions) { note(`${name}, ${stn}: more than ${maxPositions} positions`); break; }
+      const [b, qsq, i, pth] = queue.shift();
+      cur = pth; path = pth;
+      errs.positions++;
+      const tag = `${name}, ${stn}, the queen on ${qsq}${i ? ` (${leg.stations[i - 1][0]} passed)` : ''}`;
+      const vac = vacatedOf(b);
+      const theirs = legal(b, other).map(parseMove);
+      if (theirs.some(m => m.cap && m.to === qsq)) note(`${tag}: not safe`);
+      for (const w of watchers[stn] ?? []) {
+        if (at(b, w) !== '.') continue;
+        const bw = variant(b, { [w]: och });
+        if (legal(bw, other).some(m => m.cap && m.to === qsq)) note(`${tag}: not safe from the other queen on ${w}`);
+        if (legal(bw, me).some(m => m.from === qsq && m.cap && m.to === w) && !cleanCapture(variant(bw, { [qsq]: '.', [w]: qch }), other, w))
+          note(`${tag}: takes the other queen on ${w}`);
+      }
+      // a quiet move of a piece other than the clock queen: only a pawn's, into or through a
+      // square that has been emptied, but not one a delay piece stood on (each would be a waiting
+      // move, and a delay line must not give one per piece; a piece could wait again and again)
+      const waiting = (who, m) => {
+        if (m.cap || !via(m.from, m.to, vac)) return `${m.from}${m.cap ? 'x' : '-'}${m.to}`;
+        if (via(m.from, m.to, eatenOf(b))) return `${m.from}-${m.to} into an eaten delay square`;
+        if (!'Pp'.includes(at(b, m.from))) return `${m.from}-${m.to}, a waiting move that can be repeated`;
+        return null;
+      };
+      for (const m of theirs) {
+        if (m.cap && m.to === qsq) continue;
+        if (flip(other, m)) continue;
+        const bad = waiting(other, m);
+        if (bad) { note(`${tag}: ${oname} ${bad}`); continue; }
+        visit(apply(b, m), qsq, i, `${oname[0]}:${m.from}-${m.to}`);
+      }
+      const mine = legal(b, me).map(parseMove);
+      const [nxt, nkind] = leg.stations[i] ?? [];
+      const last = i === 0 ? E : leg.stations[i - 1][0];
+      if (nxt && qsq === last && !mine.some(m => m.from === qsq && m.to === nxt && m.cap === (nkind === 'del'))) note(`${tag}: cannot go on to ${nxt}`);
+      const stood = new Set([E, ...leg.stations.slice(0, i).map(([q]) => q), ...gaps]);
+      for (const m of mine) {
+        const after = apply(b, m);
+        if (m.from !== qsq) {
+          if (flip(me, m)) continue;
+          const bad = waiting(me, m);
+          if (bad) { note(`${tag}: ${bad}`); continue; }
+          visit(after, qsq, i, `${me}:${m.from}-${m.to}`);
+          continue;
+        }
+        if (m.to === nxt && m.cap === (nkind === 'del')) { visit(after, m.to, i + 1, `Q${m.cap ? 'x' : '-'}${m.to}`); continue; }
+        if (!m.cap && (m.to === home || freed.has(m.to) || far.has(m.to))) continue;
+        if (cleanCapture(after, other, m.to)) continue;
+        if (legal(after, other).some(r => r.endsWith(`x${m.to}`))) { if (!errs.answerable.includes(m.to)) errs.answerable.push(m.to); continue; }
+        if (stood.has(m.to) && (!m.cap || gaps.includes(m.to))) { visit(after, m.to, i, `Q${m.cap ? 'x' : '-'}${m.to}`); continue; }
+        note(`${tag}: ${m.cap ? 'x' : '-'}${m.to} does not lose the queen`);
+      }
+    }
+  }
+  return errs;
+}
