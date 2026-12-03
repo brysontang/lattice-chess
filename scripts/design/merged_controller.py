@@ -725,8 +725,9 @@ for side, L in CLOCKS.items():
         if q in fset:
             GROUP[0] = f'{name}: the leg, {q} empty'
             add(Gd.empty(q, {}))
+    # (a square of the gap may hold anything: the queen may take what stands there for free)
     gaps = GAPS.get(side, [])
-    for q in L['dels'] + gaps:
+    for q in L['dels']:
         if q in fset:
             GROUP[0] = f'{name}: the leg, {q} holds a piece to eat'
             add(Gd.is_(Gd.content(q, {}), WHITE if side == 'b' else BLACK))
