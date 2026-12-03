@@ -46,7 +46,8 @@ every square outside the window keeps its piece, and z3 only fills the window.
 queen stops, and from there up a file to the edge of the board. The corner must be safe, every
 other square of the leg lost, and from the corner the queen can only go on along the corridor
 (or back down it, into the controller) or lose itself; there White can only move C, and Black
-only the queen.
+only the queen. With --vgate the corner is also a gate against C following Q: once Q has gone, a
+white queen on the corner is lost, and one on the leg can leave the diagonal only where it is lost.
 --cfile dx,dy (with --runs): C's channel makes its first stop at p0 + (dx,dy) and turns there down a
 file to the bottom of the board. Every square of the file must be empty and lost for a white
 queen, with Q at home or on the clock square; at the stop only C and Q move, and C only along its
@@ -540,6 +541,20 @@ if '--runs' in sys.argv:
                     elif t not in route:
                         after = with_(SET, q=t, c=cpos)
                         add(Implies(e, can_capture(after, 'w', t)))
+            if '--vgate' in sys.argv:
+                # (--vgate) the corner is a gate against a white queen that follows Q up its channel
+                # (docs/PSPACE-PLAN.md, "Backlash, measured"): once Q has gone, a white queen on the
+                # corner is lost, and one on the leg below it leaves the diagonal only where it is lost
+                GROUP[0] = 'vgate: the corner is lost for C'
+                add(can_capture(with_(SET, q=None, c=VCORNER), 'b', VCORNER))
+                GROUP[0] = 'vgate: the leg leads C nowhere'
+                diag = set(vdiag) | set(between(eT, VSTOP)) | {VSTOP, eT} | set(back)
+                for sq_ in vdiag[:-1]:
+                    if not in_window(sq_):
+                        continue
+                    for (f, t), e in groups(with_(SET, q=None, c=sq_), 'w').items():
+                        if f == sq_ and t not in diag:
+                            add(Implies(e, can_capture(with_(SET, q=None, c=t), 'b', t)))
     if PART:
         unit = lambda a, b: ((b[0] > a[0]) - (b[0] < a[0]), (b[1] > a[1]) - (b[1] < a[1]))
         GROUP[0] = 'part: the not-v channel turns after its first stop'
