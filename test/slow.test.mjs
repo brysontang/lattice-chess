@@ -54,7 +54,7 @@ test('PSPACE plan: the clocks to mate with 9 and 8 delay pieces, both on their 1
   assert.deepEqual([eb.moves, ew.moves], [13, 13]);
 });
 
-test('PSPACE plan: two clauses whose altars\' exits turn up into files to the clocks\' coup de grace: three queens on a clause\'s islands mate in 7 moves', () => {
+test('PSPACE plan: two clauses whose altars\' exits turn up into files to the clocks\' coup de grace: three queens on a clause\'s islands mate while White has 4 moves elsewhere', () => {
   const R = buildClauseMate(TWO_CLAUSES_CDG);
   assert.equal(R.N, 148);
   assert.deepEqual([R.A, R.Z, R.J, R.K], [['11,99', '23,111'], ['5,105', '17,117'], ['5,129', '17,141'], '21,145']);

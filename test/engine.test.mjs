@@ -626,8 +626,8 @@ test('PSPACE plan: a clause attack end to end: altar, delay line and coup de gra
   assert.deepEqual(checkAttack(composeAttack({ k: 3 }), 8), []);
 });
 
-test('PSPACE plan: a clause file leaves the crossing region for an altar: three queens get through in 5 moves (four in 6), two never do', () => {
-  assert.ok(checkFileClause({ quiet: true, slow: false, four: 'fast' }));
+test('PSPACE plan: a clause file leaves the crossing region for an altar: three queens (or four) get through while White has 2 moves elsewhere, two (three) never do', () => {
+  assert.ok(checkFileClause({ quiet: true, four: 'fast' }));
 });
 
 test('PSPACE plan: mirror() gives the same position from the other side (Black\'s controllers)', () => {
@@ -684,6 +684,33 @@ test('PSPACE plan: a two-round instance from its formula (2334 x 2334): its layo
   }
 });
 
+test('PSPACE plan: an instance with a clause of three (2644 x 2644): terms of four literals, clocks of 21 moves, four-queen altars; its layout, only the controllers move, every window passes', () => {
+  // ∃x0 ∀y0 ∃x1 ∀y1 (x0 ∨ x1 ∨ y0) ∧ (¬x1 ∨ ¬y0); `node scripts/gadgets/instance.mjs --qbf=four
+  // --check=all --fight` checks the rest in place and plays its three lines
+  const was = useEngine('fast');
+  try {
+    const I = buildInstance(specOf(QBF.four));
+    assert.deepEqual([I.N, I.Y0, I.B.k, I.W.k], [2644, 1298, 4, 4]);
+    const layout = (S) => [S.routes.map(r => `${r.lit} ${r.x}`).join(', '), S.clocks.map(c => `${c.ctrl} ${c.x}`).join(', '), S.file.join(' '), S.ocdg, S.K, S.clash.length];
+    // each clock's corner, and so its file, lies 6 columns further right than for k = 3 (55, not 49)
+    assert.deepEqual(layout(I.B), [
+      '¬a0 13, a0 19, ¬b0 79, b0 85, c0 139, d0 205, ¬a1 277, a1 283, ¬b1 343, b1 349, c1 403, d1 469, z 547, ¬K 739, ¬K2 805',
+      "a0 55, b0 121, c0 187, d0 253, a1 319, b1 385, c1 451, d1 517, z 583, K' 649, K2' 715",
+      '817 829 841 853 865 877 889 901 913 925 937', 1706, '935,2641', 0,
+    ]);
+    assert.deepEqual(layout(I.W), [
+      "¬c0 145, c0 151, ¬d0 211, d0 217, a1 271, b1 337, ¬c1 409, c1 415, ¬d1 475, d1 481, z 535, ¬K' 607, ¬K2' 673",
+      'a0 55, b0 121, c0 187, d0 253, a1 319, b1 385, c1 451, d1 517, z 583, K 781, K2 847',
+      '859 871 883 895 907 919 931', 1712, '929,2641', 0,
+    ]);
+    const F = frames(I);
+    assert.deepEqual([...checkStatic(F)], []);
+    assert.deepEqual([...checkWindows(F)], []);
+  } finally {
+    useEngine(was);
+  }
+});
+
 test('PSPACE plan: the spec of any QBF from its formula: the tiny one is TINY, and each intended line ends in the attack it was written for', () => {
   assert.deepEqual(specOf(QBF.tiny), TINY);
   const attacks = Object.entries(QBF).flatMap(([q, Q]) => {
@@ -693,15 +720,21 @@ test('PSPACE plan: the spec of any QBF from its formula: the tiny one is TINY, a
   assert.deepEqual(attacks, [
     "tiny win: w c0 d0 ¬K'", 'tiny lose: b z ¬a0 d0',
     "two win: w c1 d1 ¬K'", 'two lose: b z ¬b1 c0', 'two early: w c1 ¬c0 ¬d0',
+    "four win: w c1 d1 ¬K' ¬K2'", 'four lose: b z ¬a0 ¬a1 d0', 'four both: b a0 b0 ¬K ¬K2',
   ]);
   // a line must stop where its mover loses, set only its mover's variables, and end in a loss
   assert.throws(() => attackOf(TINY, ['a0', 'c0', 'b0', 'd0']), /White loses at once by setting b0/);
   assert.throws(() => attackOf(TINY, ['c0']), /White cannot set c0/);
   assert.throws(() => attackOf(TINY, ['a0', "K'"]), /Black cannot set K'/);
   assert.throws(() => attackOf(TINY, ['a0', 'c0']), /no term holds/);
-  // terms of four literals (a clause of three) are not built yet
+  // a clause of three makes terms of four literals, the others padded with one or two constants;
+  // an altar takes no more than four queens
   const x = (i, pos = true) => ({ y: false, i, pos }), y = (i, pos = true) => ({ y: true, i, pos });
-  assert.throws(() => specOf({ n: 2, phi: [[x(0), x(1), y(0)]] }), /only k = 3/);
+  const four = specOf(QBF.four);
+  assert.equal(four.k, 4);
+  assert.deepEqual(four.controllers.filter(c => c.constant).map(c => c.name), ["K'", "K2'", 'K', 'K2']);
+  assert.deepEqual([four.terms.b[0], four.terms.b[1], four.terms.b.at(-2)], [['a0', 'b0', '¬K', '¬K2'], ['c0', '¬a0', '¬b0', '¬K'], ['z', '¬a0', '¬a1', 'd0']]);
+  assert.throws(() => specOf({ n: 3, phi: [[x(0), x(1), x(2), y(0)]] }), /three or four queens/);
   // a clause with two of Black's literals would need three set-state queens; the copy rewrite
   // leaves one: ∃x0 ∀y0 ∃x1 ∀y1 (y0 ∨ ¬y1) becomes, over four rounds, (x1 ∨ ¬x3) with x1 = y0, x3 = y2
   assert.throws(() => specOf({ n: 2, phi: [[y(0), y(1, false)]] }), /three set-state queens/);

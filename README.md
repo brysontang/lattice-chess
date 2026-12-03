@@ -43,6 +43,12 @@ LATTICE_ENGINE=check npm run test:all
 # Build the tiny PSPACE instance (1422 x 1422), check every gadget in place, and play both intended lines to mate, on fastboard
 npm run instance
 
+# The same for a larger QBF: two rounds (2334 x 2334), or clauses of three literals (--qbf=four)
+node scripts/gadgets/instance.mjs --qbf=two --check=all --fight
+
+# The whole game as races, for every QBF with one variable a side: its winner beats every deviation
+node --max-old-space-size=9000 scripts/gadgets/gamerace.mjs --all
+
 # Print 8x8 calibration, N=5..24 rosters, and scale-invariance ratios
 npm run analyze
 
@@ -111,7 +117,9 @@ npm run crosscheck
 │       ├── clockroute.mjs    # Each clock's route on: a delay line of any length, a corner, a file
 │       ├── clockmate.mjs     # Each clock from E across its region to mate, on one board
 │       ├── clausemate.mjs    # Each clause through its altar, a turn and a file to the clocks' mate
-│       ├── instance.mjs      # The tiny instance as one position: every gadget checked in place, both lines played to mate
+│       ├── instance.mjs      # A QBF as one position: every gadget checked in place, its lines played to mate
+│       ├── termrace.mjs      # One term's attack against one clock, as a race
+│       ├── gamerace.mjs      # The whole game as races: every controller, both attacks, both clocks
 │       ├── segment.mjs       # Guarded segments: channels, hostile lines, a turn
 │       ├── crossing.mjs      # Channel crossings and whole crossing regions
 │       ├── altar.mjs         # Altars: a clause's queens fight their way past a pawn

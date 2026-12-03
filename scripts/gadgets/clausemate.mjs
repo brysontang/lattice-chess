@@ -4,7 +4,7 @@
  * altars, with White's king at its top end (`clockmate.mjs`). A clock crosses the region as a file,
  * so the coup de grace must take files; so here each altar's exit turns up into a file too.
  *
- *   node scripts/gadgets/clausemate.mjs [--show] [--static]   # build it for two clauses and check it
+ *   node scripts/gadgets/clausemate.mjs [--show] [--static] [--four]   # two clauses of three (or one of four)
  *
  * The board, bottom to top:
  * - Black's crossing region (`buildGrid`): literal diagonals D apart, a clause file every other
@@ -23,27 +23,31 @@
  */
 import { pathToFileURL } from 'node:url';
 import { buildGrid, checkGrid, checkCorridors, queenDistance } from './crossing.mjs';
-import { FILE_ALTAR_ROWS } from './fileclause.mjs';
+import { FILE_ALTAR_ROWS, FILE_ALTAR4_ROWS, exitDelay } from './fileclause.mjs';
 import { HOSTILE_TURN } from './segment.mjs';
 import { CDG_CORNER } from './cdg.mjs';
 import { patch } from './attack.mjs';
 import { legal, variant } from './controller.mjs';
 import { load } from './race.mjs';
-import { forces, at } from './altar.mjs';
+import { forcesPasses, at } from './altar.mjs';
 import { TWO_CLAUSES } from './region.mjs';
 import { checkRegion } from './clockmate.mjs';
 
 const key = ([x, y]) => `${x},${y}`;
 const sq = (s) => s.split(',').map(Number);
 
-/** The altar's changes to the plain wall, relative to A (as fileclause.mjs pastes them). */
-export const ALTAR_PATCH = (() => {
+/** An altar's changes to the plain wall, relative to A (as fileclause.mjs pastes them). */
+export function altarPatch(rows) {
   const zA = [9, 12], zcorr = [];
   for (let y = zA[1] - 1; y >= 4; y--) zcorr.push(key([9, y]));
   zcorr.push(key(zA));
   for (let t = 1; t <= 4; t++) zcorr.push(key([zA[0] - t, zA[1] + t]));
-  return Object.entries(patch(FILE_ALTAR_ROWS, zcorr)).map(([k, v]) => { const [x, y] = sq(k); return [x - zA[0], y - zA[1], v]; });
-})();
+  return Object.entries(patch(rows, zcorr)).map(([k, v]) => { const [x, y] = sq(k); return [x - zA[0], y - zA[1], v]; });
+}
+
+/** The three-queen altar's patch and delay pieces, and the four-queen altar's. */
+export const ALTAR_PATCH = altarPatch(FILE_ALTAR_ROWS), ALTAR4_PATCH = altarPatch(FILE_ALTAR4_ROWS);
+export const ALTAR_DELAY = exitDelay(FILE_ALTAR_ROWS), ALTAR4_DELAY = exitDelay(FILE_ALTAR4_ROWS);
 
 /**
  * The turn's changes, relative to its corner and mirrored left to right (its diagonal comes up
@@ -65,7 +69,12 @@ export const TURN_PATCH = (() => {
  * file, A, exit, Z, turnFile, J, K, islands, corridors, crossings, cdg (its live squares) }, with
  * the per-clause squares as "x,y" strings.
  */
-export function buildClauseMate({ nLiterals, terms, D = 21, yb = 3, c0 = 5, skip = 1, lowest = 9, above = 16, up = 36, seamGap = 21 }) {
+export function buildClauseMate({ nLiterals, terms, D = 21, yb = 3, c0 = 5, skip = 1, lowest = 9, above = 16, up = 36, seamGap = 21, altarRows = null }) {
+  const four = terms.some(t => t.length === 4);
+  if (terms.some(t => t.length !== terms[0].length)) throw new Error('every term needs the same altar');
+  // the altar by its number of queens, or the one given (as fileclause.mjs lays it out)
+  const altar = altarRows ? altarPatch(altarRows) : four ? ALTAR4_PATCH : ALTAR_PATCH;
+  const delay = altarRows ? exitDelay(altarRows) : four ? ALTAR4_DELAY : ALTAR_DELAY;
   const diag = Array.from({ length: nLiterals }, (_, i) => lowest + D * (nLiterals - 1 - i));
   const dA = diag[0] + above, o = dA + up;
   const file = terms.map((_, j) => c0 + 6 * skip + 12 * j);
@@ -98,7 +107,7 @@ export function buildClauseMate({ nLiterals, terms, D = 21, yb = 3, c0 = 5, skip
     for (let t = 1; t <= 6; t++) ex.push([x - t, h + t]);
     for (const [ex_, ey] of ex) set(ex_, ey, '.');
     for (const [ex_, ey] of ex) if (g[ey - 1][ex_] === 'P') set(ex_, ey - 1, 'B');
-    for (const [dx, dy, c] of ALTAR_PATCH) set(x + dx, h + dy, c);
+    for (const [dx, dy, c] of altar) set(x + dx, h + dy, c);
     // the altar was found with its exit ending at the edge of its board, four squares on: the
     // bishop beside the fifth square would move into it, where a white pawn stays put (region.mjs)
     set(x - 6, h + 4, 'P');
@@ -123,7 +132,7 @@ export function buildClauseMate({ nLiterals, terms, D = 21, yb = 3, c0 = 5, skip
   }
   const crossings = grid.crossings.filter(c => g[c.X[1]][c.X[0]] === '.');
   return {
-    rows, N, diag, o, dA, terms, file, turnFile: turn, A: A.map(key), exit, Z: Z.map(key), J: J.map(key), K: key([kx, kx + o]),
+    rows, N, diag, o, dA, terms, delay, file, turnFile: turn, A: A.map(key), exit, Z: Z.map(key), J: J.map(key), K: key([kx, kx + o]),
     islands: islands.map(key), corridors, crossings, cdg,
   };
 }
@@ -136,14 +145,17 @@ export function buildClauseMate({ nLiterals, terms, D = 21, yb = 3, c0 = 5, skip
  * are stops, a queen on the junction mates, a queen on the coup de grace's diagonal is lost or
  * mates, and from the corner the junction takes one move (`checkRegion` in clockmate.mjs), from
  * the last delay piece's square two. With `fight`, for each term: queens on its islands force one
- * onto its junction in l + 4 moves for l queens (l captures on A, two delay pieces, the corner, the
- * junction), against every White defence, White's passes included. Black is kept to the attack's
- * own moves (a capture on A, then on along the exit and up to the junction), so a win found holds
- * in the full game. Not in fewer: the altar needs l + 2 moves onto its last delay piece
- * (fileclause.mjs checks that on its own board), and from there the junction takes two.
+ * onto its junction against every White defence before White has had more than d + 2 moves
+ * elsewhere (d delay pieces). That is the race's count (`forcesPasses` in altar.mjs): a move White
+ * makes here costs both sides a move, so the captures on A that White answers drop out, and the
+ * last capture on A, the delay pieces, the corner and the junction are left. Black is kept to the
+ * attack's own moves (a capture on A, then on along the exit and up to the junction), so a win
+ * found holds in the full game. Not with fewer: the altar leaves White d moves elsewhere before
+ * the queen stands on its last delay piece (fileclause.mjs checks that on its own board), and from
+ * there the junction takes two.
  */
 export function checkClauseMate(R, { fight = true } = {}) {
-  const { rows, N, terms, file, A, exit, Z, J, K, diag } = R;
+  const { rows, N, terms, delay, file, A, exit, Z, J, K, diag } = R;
   const errs = [];
   for (const side of ['w', 'b']) {
     const ms = legal(rows, side);
@@ -164,15 +176,15 @@ export function checkClauseMate(R, { fight = true } = {}) {
     const { errs: cerrs } = checkCorridors(rows, R.corridors, { answerable: true, only: up });
     for (const e of cerrs) errs.push(`clause ${j}: ${e}`);
     // past the altar: A, both pawns that take back on it and the delay pieces gone
-    const gone = [A[j], key([x - 1, h - 1]), key([x + 1, h - 1]), exit[j][0], exit[j][1]];
+    const gone = [A[j], key([x - 1, h - 1]), key([x + 1, h - 1]), ...exit[j].slice(0, delay)];
     const after = variant(rows, Object.fromEntries(gone.map(s => [s, '.'])));
     const tf = [];
     const [zx, zy] = sq(Z[j]);
     for (let y = zy + 1; y <= N - 2 && at_(rows, key([zx, y])) === '.'; y++) tf.push(key([zx, y]));
     const corr = [...R.corridors, ...gone];
-    const ride = checkRegion(rows, after, { Z: Z[j], file: [...exit[j].slice(2), Z[j], ...tf], corr, strict: [], diagonal: R.cdg, J: J[j], K });
+    const ride = checkRegion(rows, after, { Z: Z[j], file: [...exit[j].slice(delay), Z[j], ...tf], corr, strict: [], diagonal: R.cdg, J: J[j], K });
     for (const e of ride) errs.push(`clause ${j}: ${e}`);
-    const two = queenDistance(after, exit[j][1], [J[j]], 3);
+    const two = queenDistance(after, exit[j][delay - 1], [J[j]], 3);
     if (two !== 2) errs.push(`clause ${j}: from the last delay piece's square the junction takes ${two} moves, not 2`);
     const res = { stops: ride.stops };
     results.push(res);
@@ -182,9 +194,10 @@ export function checkClauseMate(R, { fight = true } = {}) {
     const path = new Set([A[j], ...exit[j], Z[j], J[j]]);
     const only = (r, mv) => { const [, from, to] = mv.match(/^[A-Z](\d+,\d+)[-x](\d+,\d+)$/); return to === A[j] || (path.has(from) && path.has(to)); };
     const done = (r) => at(r, sq(J[j])) === 'q';
-    const want = t.length + 4;
-    res.forced = forces(start, done, want, { only });
-    if (!res.forced) errs.push(`clause ${j}: ${t.length} queens on its islands do not mate in ${want} moves`);
+    // l captures on A, the delay pieces, the corner and the junction, and two moves to spare
+    const passes = delay + 2, cap = t.length + delay + 4;
+    res.forced = forcesPasses(start, done, passes, cap, { only });
+    if (!res.forced) errs.push(`clause ${j}: ${t.length} queens on its islands do not mate before White has had ${passes + 1} moves elsewhere`);
   });
   errs.results = results;
   return errs;
@@ -193,17 +206,22 @@ export function checkClauseMate(R, { fight = true } = {}) {
 /** The two clauses of region.mjs, z ∧ b₀ ∧ d₀ and z ∧ b₀ ∧ c₀, with this coup de grace. */
 export const TWO_CLAUSES_CDG = { ...TWO_CLAUSES };
 
-export function check({ quiet = false, fight = true } = {}) {
-  const R = buildClauseMate(TWO_CLAUSES_CDG);
+/** One clause of four literals, for the four-queen altar. */
+export const FOUR_CLAUSE_CDG = { nLiterals: 4, terms: [[0, 1, 2, 3]] };
+
+export function check({ quiet = false, fight = true, spec = TWO_CLAUSES_CDG } = {}) {
+  const R = buildClauseMate(spec);
   const errs = checkClauseMate(R, { fight });
+  const l = R.terms[0].length;
   if (!quiet || errs.length) {
     console.log(`altars ${R.A.join(' ')}, corners ${R.Z.join(' ')}, junctions ${R.J.join(' ')}, king ${R.K}; stops past the altars: ${errs.results.map(r => r.stops.join(' ')).join(' | ')}`);
-    console.log(errs.length ? `FAIL clauses to mate (${R.N} x ${R.N})\n  ${errs.join('\n  ')}` : `OK   clauses to mate (${R.N} x ${R.N}): ${R.terms.length} clauses${fight ? ', three queens on a clause\'s islands mate White in exactly 7 moves' : ''}`);
+    console.log(errs.length ? `FAIL clauses to mate (${R.N} x ${R.N})\n  ${errs.join('\n  ')}` : `OK   clauses to mate (${R.N} x ${R.N}): ${R.terms.length} clause${R.terms.length > 1 ? 's' : ''}${fight ? `, ${l} queens on a clause's islands mate White while White has ${R.delay + 2} moves elsewhere` : ''}`);
   }
   return errs.length === 0;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  if (process.argv.includes('--show')) console.log(buildClauseMate(TWO_CLAUSES_CDG).rows.join('\n'));
-  else if (!check({ fight: !process.argv.includes('--static') })) process.exitCode = 1;
+  const spec = process.argv.includes('--four') ? FOUR_CLAUSE_CDG : TWO_CLAUSES_CDG;
+  if (process.argv.includes('--show')) console.log(buildClauseMate(spec).rows.join('\n'));
+  else if (!check({ fight: !process.argv.includes('--static'), spec })) process.exitCode = 1;
 }

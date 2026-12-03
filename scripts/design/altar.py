@@ -25,9 +25,12 @@ Requirements (the intended line; altar.mjs re-checks the whole fight by solving 
 - --final: once the queen has passed, White has no move.
 
 Options: --pawnbat (with --in 0,1): the queens come up a file that ends at A, and the pawns beside
-the file just below A take back (--b 3 adds a bishop diagonally above A, away from the exit); with --loose, only the pawn below an emptied battery square may
-step into it (any other piece there would guard A and the exit beyond it), and nothing may step
-onto the file below A; --checker puts the pawn checkerboard below the incoming diagonal, as in the crossing
+the file just below A take back (--b 3 adds a bishop diagonally above A, away from the exit, or
+with --bdelay on the exit's first square, as its first delay piece); with --loose, only the pawn
+below an emptied battery square may step into it (any other piece there would guard A and the exit
+beyond it), and nothing may step onto the file below A; --holes H lets the pawns under each battery
+pawn push up, H rows deep, and asks that wherever the empty squares stand no piece moves (--refill
+adds the pawn under the first delay piece, which z3 shows cannot be closed); --checker puts the pawn checkerboard below the incoming diagonal, as in the crossing
 region (a clause diagonal cannot leave it, see the plan); --delaypieces lets z3 choose the delay pieces among white pawns, bishops and rooks (by
 default pawns); --dgap g leaves the exit's first g squares lost, before the delay line;
 --robust k asks for k white attackers on every square where a queen is lost (a queen
@@ -44,7 +47,8 @@ exit leaving down and to the right, with rooks as the delay pieces. The altar in
 
     python3 scripts/design/altar.py [--in 1,1] [--out 1,1] [--bat 0,1] [--b 2] [--delay 2]
         [--size 15] [--at 7,7] [--margin 2] [--queue K [--qstart 2] [--qgap 2]] [--delaypieces]
-        [--dgap g] [--robust k] [--final] [--loose] [--backlash] [--core | --finecore] [--show]
+        [--dgap g] [--robust k] [--final] [--loose] [--backlash] [--pawnbat [--bdelay]
+        [--holes H [--refill]]] [--checker] [--core | --finecore] [--show]
 """
 import os
 import sys
@@ -92,14 +96,19 @@ def ray(d, n=N):
     return out
 
 
-# a pawn battery: the two pawns beside the file, then (b = 3) a bishop diagonally above A on the
-# side away from the exit: it touches A, and sees neither the file nor the exit
-BAT = [(A[0] + OUT[0], A[1] - 1), (A[0] - OUT[0], A[1] - 1), (A[0] - OUT[0], A[1] + 1)][:NB] \
-    if PAWNBAT else ray(BAT_DIR, NB)
-BATP = ['P', 'P', 'B'][:NB] if PAWNBAT else [PIECE] * NB
 DG = int(opt('--dgap', '0'))      # lost squares of the exit before the delay line starts
 GAP = ray(OUT)[:DG]
 DEL = ray(OUT)[DG:DG + ND]
+# a pawn battery: the two pawns beside the file, then (b = 3) a bishop diagonally above A on the
+# side away from the exit: it touches A, and sees neither the file nor the exit. With --bdelay the
+# bishop is the first delay piece instead, on the exit's first square: it is used up either way
+# (taken on A, or eaten by the queen that runs), so it can never wait at home and step onto an
+# emptied A, from where a bishop sees the whole exit
+BDELAY = '--bdelay' in sys.argv
+assert not BDELAY or (PAWNBAT and NB == 3 and DG == 0 and ND >= 1), '--bdelay: --pawnbat --b 3, no --dgap'
+BAT = [(A[0] + OUT[0], A[1] - 1), (A[0] - OUT[0], A[1] - 1), DEL[0] if BDELAY else (A[0] - OUT[0], A[1] + 1)][:NB] \
+    if PAWNBAT else ray(BAT_DIR, NB)
+BATP = ['P', 'P', 'B'][:NB] if PAWNBAT else [PIECE] * NB
 below = ray((-IN[0], -IN[1]))
 beyond = ray(OUT)[DG + ND:]
 assert len(BAT) == NB and len(DEL) == ND and below and beyond, 'no room on the board'
@@ -134,7 +143,8 @@ for s, p in zip(BAT, BATP):
     bg[s] = p
 DELPIECES = '--delaypieces' in sys.argv
 for s in DEL:
-    bg[s] = 'P'
+    if s not in BAT:
+        bg[s] = 'P'
 fixed = {A} | set(BAT) | (set() if DELPIECES else set(DEL))
 # --queue K: K stops on the corridor below A, where queens wait their turn (every --qgap-th square
 # from the --qstart-th; the squares between stay lost)
@@ -145,7 +155,7 @@ core = [A] + BAT + GAP + DEL + below[:2] + beyond[:2] + QUEUE
 # the free window: every square within `--margin` (king's moves) of a core square
 free = sorted({(x, y) for (cx, cy) in core for x in range(cx - M, cx + M + 1) for y in range(cy - M, cy + M + 1)
                if 1 <= x <= N - 2 and SEAM + 1 <= y <= N - 3 and (x, y) not in corr and (x, y) not in fixed}
-              | (set(DEL) if DELPIECES else set()))
+              | ({s for s in DEL if s not in BAT} if DELPIECES else set()))
 if '--show' in sys.argv:
     for y in range(N - 1, -1, -1):
         print(''.join('?' if (x, y) in free else bg[(x, y)] for x in range(N)))
@@ -157,7 +167,8 @@ if DELPIECES:
     # --delaypieces: the delay line is any white pieces (z3 chooses), not only pawns
     from gadget_sat import CODE
     for s in DEL:
-        S.add(Or([Gd.var[s] == CODE[c] for c in 'PBR']))
+        if s not in BAT:
+            S.add(Or([Gd.var[s] == CODE[c] for c in 'PBR']))
 region = [(x, y) for x in range(N) for y in range(N)]
 GROUPS = {}
 FINE = '--finecore' in sys.argv
@@ -321,6 +332,87 @@ for i, s in enumerate(DEL):
 if '--final' in sys.argv:
     gone = {**spent, **{d: '.' for d in DEL}}
     only('final: White frozen', gone, 'w', set())
+
+HOLES = int(opt('--holes', '0'))
+if PAWNBAT and HOLES:
+    # --holes H: once a pawn of the battery has taken back, the pawns below it may push up one by
+    # one, each a move of White's, so that the empty square moves down the column (H rows at
+    # most). Wherever the holes stand, White's only moves are pawn pushes and the battery's
+    # captures on A: no piece moves, so none can reach A, the file below it or the exit, and the
+    # queen that runs on stays safe on the delay line
+    import itertools
+    for b in BAT[:2]:
+        for m in range(1, HOLES + 1):
+            t = (b[0], b[1] - m)
+            if t in Gd.var:
+                S.add(Gd.var[t] == CODE['P'])
+            else:
+                assert bg[t] == 'P', f'the column below {b} must be pawns'
+    # with --bdelay the square under the bishop, beside A and above the battery pawn on the exit's
+    # side, is a pawn too (nothing else works). Once the bishop has left the delay line, that pawn
+    # may push up into its square: a refill, a move of White's that costs the queen that runs a
+    # capture, so neither side gains. Then the pawns under it may follow it up, and its empty
+    # square moves down the same column, above the battery pawn's. --refill asks that no piece
+    # moves then either. z3 finds no walls, and cannot: the square beyond, two left of A, must
+    # hold a rook (a pawn or bishop there would see the first delay square, and the bishop at home
+    # would take anything else there), which the refill lets onto A. It is harmless: White can
+    # refill only while a queen of Black's stands on A, and that queen runs on before the rook can
+    # take it, so the engine's count of the fight (`forcesPasses`) is what checks it
+    fill = (DEL[0][0], DEL[0][1] - 1) if BDELAY and '--refill' in sys.argv else None
+    if fill:
+        assert fill == (BAT[0][0], A[1])
+        if fill in Gd.var:
+            S.add(Gd.var[fill] == CODE['P'])
+        else:
+            assert bg[fill] == 'P', 'the square under the first delay piece must be a pawn'
+    rows = [[None] + [b[1] - m for m in range(HOLES)] for b in BAT[:2]]
+    fills = [None] + ([fill[1] - m for m in range(HOLES + 1)] if fill else [])
+    for fr, hs in itertools.product(fills, itertools.product(*rows)):
+        if fr is None and all(h is None for h in hs):
+            continue
+        if fr is not None and hs[0] is not None and hs[0] >= fr:
+            continue
+        base = {(b[0], h): '.' for b, h in zip(BAT[:2], hs) if h is not None}
+        if fr is not None:
+            base[(fill[0], fr)] = '.'
+        takers = [b for b in BAT[:2] if b not in base]
+        name = 'holes ' + ','.join('-' if h is None else str(b[1] - h) for b, h in zip(BAT[:2], hs)) \
+            + ('' if fr is None else f', refill {fill[1] - fr}')
+        # the first delay square once the bishop has gone: empty, or refilled by a pawn
+        d1s = ['.'] if fr is None else ['.', 'P']
+
+        def pushes_only(tag, over, allowed):
+            # White's moves: the battery's captures on A, and pawn pushes (each a move of White's
+            # that opens nothing here, by the other scenarios); no piece moves
+            for (f, t), e in groups(over, 'w').items():
+                if (f, t) in allowed:
+                    continue
+                push = Gd.is_(Gd.content(f, over), [CODE['P']]) if f == (t[0], t[1] - 1) and t not in below else False
+                add(f'{name}, {tag}: pawns push only' + f' [{f}-{t}]' * FINE, Implies(e, push))
+        # a queen on A, the third piece of the battery at home or gone (not home once refilled)
+        for home in ([True, False] if NB == 3 and fr is None else [False]):
+            for d1 in (['.'] if home or NB < 3 else d1s):
+                over = {**base, A: 'q'}
+                allowed = {(t, A) for t in takers}
+                if NB == 3:
+                    if home:
+                        allowed.add((BAT[2], A))
+                    else:
+                        over[BAT[2]] = d1
+                pushes_only(f'queen on A{", bishop home" if home else ""}{", refilled" if d1 == "P" else ""}', over, allowed)
+        # the queen that runs on, on each delay square, and the altar once it has passed; a refill
+        # behind the queen comes after it has left the second delay square, which the refilled pawn sees
+        spent = {**base, A: '.', **({BAT[2]: '.'} if NB == 3 else {})}
+        for i, d in enumerate(DEL):
+            for d1 in (d1s if BDELAY and i >= 2 else ['.']):
+                over = {**spent, **{DEL[k]: '.' for k in range(i)}, d: 'q'}
+                if BDELAY and i >= 2:
+                    over[DEL[0]] = d1
+                tag = f'delay {i + 1}{", refilled" if d1 == "P" else ""}'
+                pushes_only(tag, over, set())
+                add(f'{name}, {tag}: queen safe', Not(Gd.attacks(over, 'w', d)))
+        for d1 in (d1s if BDELAY else ['.']):
+            pushes_only(f'passed{", refilled" if d1 == "P" else ""}', {**spent, **{d: '.' for d in DEL}, **({DEL[0]: d1} if BDELAY else {})}, set())
 
 CORE = '--core' in sys.argv or '--finecore' in sys.argv
 for name, cs in GROUPS.items():

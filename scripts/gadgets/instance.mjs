@@ -42,9 +42,9 @@ import { CONTROLLER_PARTED_LAYOUT, CONTROLLER_V_LEGS, CONTROLLER_CFILE_LEG, chec
 import { buildGrid, checkGrid, checkCorridors, cleanCapture, queenDistance } from './crossing.mjs';
 import { ISLAND_GATE, checkRoute } from './entry.mjs';
 import { CDG_CORNER } from './cdg.mjs';
-import { ALTAR_PATCH, TURN_PATCH } from './clausemate.mjs';
+import { ALTAR_PATCH, ALTAR4_PATCH, ALTAR_DELAY, ALTAR4_DELAY, TURN_PATCH } from './clausemate.mjs';
 import { checkRegion } from './clockmate.mjs';
-import { forces, apply as applyMove } from './altar.mjs';
+import { forcesPasses, passesMove, apply as applyMove } from './altar.mjs';
 import { load, useEngine } from './race.mjs';
 import { encode } from './qbf-g3.mjs';
 
@@ -56,27 +56,39 @@ const M = CONTROLLER_CLOCK_ROWS.length;
 /** The unset constant (`CONSTANT_ROWS` in controller.mjs): a black pawn on p1 in front of the flip pawn, and (10, 11) emptied. */
 export const CONSTANT = { '11,12': 'p', '10,11': '.' };
 
-/** The clocks' delay pieces for t = 4: kt + 5 = 17 moves each (docs/PSPACE-PLAN.md, "The altars to the same coup de grace"). */
-export const NB = 13, NW = 12;
+/**
+ * The clocks' delay pieces for terms of k literals (t = 4): an attack takes kt + 5 moves, and so
+ * must each clock (docs/PSPACE-PLAN.md, "The altars to the same coup de grace"). Black's mates on
+ * its (NB + 4)th move and White's on its (NW + 5)th: 13 and 12 pieces for k = 3, 17 and 16 for k = 4.
+ */
+export const clockPieces = (k) => ({ NB: 4 * k + 1, NW: 4 * k });
 
 const sbOf = (n) => 27 + (n % 2);
 const zxOf = (n) => nextFile(sbOf(n) + n + 7);
 
 /**
  * Where things stand in a U controller's own coordinates (`CONTROLLER_CLOCK_ROWS`, seam under row
- * 12): Q's two routes (the stop where each turns into its file), C's (its turn, from which its
- * file runs down), the clocks' corners, and the region's bottom row in this frame: above both
- * up-legs' corners (Black's at row 44, the flipped White's at row 52), as in clockmate.mjs.
+ * 12), with clocks for terms of k literals: Q's two routes (the stop where each turns into its
+ * file), C's (its turn, from which its file runs down), the clocks' corners, and the region's
+ * bottom row in this frame: above both up-legs' corners, as in clockmate.mjs (for k = 3, Black's
+ * at row 44 and the flipped White's at row 52, which the flip puts 3 rows above its corner's x).
  */
-export const CTRL = {
-  routes: {
-    notV: { stop: [13, 14], x: 13, state: 'unset', exit: 'eF' },
-    v: { stop: [19, 19], x: 19, state: 'set', exit: 'eT' },
-    c: { stop: [7, 7], x: 7, state: 'set', exit: 'p0' },
-  },
-  corner: { b: [zxOf(NB), zxOf(NB) - 5], w: [zxOf(NW), 20 - zxOf(NW)] },
-  bottom: 56,
-};
+export function ctrlOf(k = 3) {
+  const { NB, NW } = clockPieces(k);
+  return {
+    k, NB, NW,
+    routes: {
+      notV: { stop: [13, 14], x: 13, state: 'unset', exit: 'eF' },
+      v: { stop: [19, 19], x: 19, state: 'set', exit: 'eT' },
+      c: { stop: [7, 7], x: 7, state: 'set', exit: 'p0' },
+    },
+    corner: { b: [zxOf(NB), zxOf(NB) - 5], w: [zxOf(NW), 20 - zxOf(NW)] },
+    bottom: zxOf(NW) + 7,
+  };
+}
+
+/** The altar on each clause file: three queens' (`FILE_ALTAR_ROWS`) or four's (`FILE_ALTAR4_ROWS`). */
+const ALTAR = { 3: ALTAR_PATCH, 4: ALTAR4_PATCH }, DELAY = { 3: ALTAR_DELAY, 4: ALTAR4_DELAY };
 
 /**
  * The squares of a controller's own channels in its coordinates (a queen may go back along them):
@@ -112,7 +124,8 @@ export function placeController(c, base) {
  * rows under the region's bottom row, through which it runs on (`buildSide`); an unused clock's
  * file ends 3 squares past its corner, in White's wall.
  */
-function controllerMap({ kind, constant = false, clock }) {
+function controllerMap({ kind, constant = false, clock, k = 3 }) {
+  const CTRL = ctrlOf(k), { NB, NW } = CTRL;
   const rows = constant ? variant(CONTROLLER_CLOCK_ROWS, CONSTANT) : CONTROLLER_CLOCK_ROWS;
   const m = new Map();
   for (let y = 0; y < M; y++) for (let x = 0; x < M; x++) m.set(key(x, y), rows[M - 1 - y][x]);
@@ -135,9 +148,12 @@ function controllerMap({ kind, constant = false, clock }) {
  * right, each with its diagonal: the leftmost highest, the staircase layout of entry.mjs), its
  * clocks, its clause files, altars, turns and junctions, and its king. `controllers`: { name, X,
  * kind: 'U' | 'F', constant, routes: { notV, v, c } (the literal each used route carries), clock
- * (whether this side's clock of it is used) }. `need`: the rows from the seam to the top it needs.
+ * (whether this side's clock of it is used) }. `k`: the literals of every term, which set the
+ * clocks' lengths and the altars. `need`: the rows from the seam to the top it needs.
  */
-export function planSide({ Y0, controllers, terms, D = 21, above = 16, up = 36 }) {
+export function planSide({ Y0, controllers, terms, k = 3, D = 21, above = 16, up = 36 }) {
+  const CTRL = ctrlOf(k);
+  if (terms.some(t => t.length !== k)) throw new Error(`every term must have k = ${k} literals`);
   const base = Y0 - 12, bottom = base + CTRL.bottom;
   const ctrls = controllers.map(c => placeController(c, base));
   const routes = [];
@@ -169,7 +185,7 @@ export function planSide({ Y0, controllers, terms, D = 21, above = 16, up = 36 }
   }));
   for (const c of clocks) c.J = key(c.x, c.x + ocdg);
   return {
-    Y0, base, bottom, ctrls, routes, clocks, terms, o, top, dA, ocdg, file, turnFile, kx, cisl,
+    k, Y0, base, bottom, ctrls, routes, clocks, terms, o, top, dA, ocdg, file, turnFile, kx, cisl,
     A: file.map(x => key(x, x + dA)), Z: file.map(x => key(x - 6, x + dA + 6)), J: turnFile.map(x => key(x, x + ocdg)),
     K: key(kx, kx + ocdg), need: kx + ocdg + 3 - Y0,
   };
@@ -203,7 +219,7 @@ export function buildSide(N, P, { seamGap = 21 } = {}) {
   const clash = [];
   const used = new Set(clocks.map(c => c.ctrl));
   for (const c of ctrls) {
-    for (const [k, p0] of controllerMap({ kind: c.kind, constant: c.constant, clock: used.has(c.name) })) {
+    for (const [k, p0] of controllerMap({ kind: c.kind, constant: c.constant, clock: used.has(c.name), k: P.k })) {
       const [x, y] = c.at(...sqOf(k)), p = c.col(p0);
       if (x < 0 || y < 0 || x >= N || y >= N || p === plain(y)) continue;
       if (g[y][x] !== plain(y)) clash.push(key(x, y));
@@ -257,7 +273,7 @@ export function buildSide(N, P, { seamGap = 21 } = {}) {
     for (let t = 1; t <= 6; t++) ex.push([x - t, h + t]);
     for (const [ex_, ey] of ex) set(ex_, ey, '.');
     for (const [ex_, ey] of ex) if (g[ey - 1][ex_] === 'P') set(ex_, ey - 1, 'B');
-    for (const [dx, dy, c] of ALTAR_PATCH) set(x + dx, h + dy, c);
+    for (const [dx, dy, c] of ALTAR[P.k]) set(x + dx, h + dy, c);
     set(x - 6, h + 4, 'P');
     for (const [dx, dy, c] of TURN_PATCH) set(Z[j][0] + dx, Z[j][1] + dy, c);
     exit.push(ex.slice(0, 5).map(([a, b]) => key(a, b)));
@@ -293,6 +309,7 @@ export function buildSide(N, P, { seamGap = 21 } = {}) {
  */
 export const TINY = {
   spacing: 66,
+  k: 3,
   controllers: [
     { name: 'a0', white: true, b: { routes: { v: 'a0', notV: '¬a0' }, clock: true }, w: { routes: {}, clock: true } },
     { name: 'b0', white: true, b: { routes: { v: 'b0', notV: '¬b0' }, clock: true }, w: { routes: {}, clock: true } },
@@ -337,6 +354,20 @@ export const QBF = {
       early: ['a0', 'c1'],
     },
   },
+  // ∃x₀ ∀y₀ ∃x₁ ∀y₁ (x₀ ∨ x₁ ∨ y₀) ∧ (¬x₁ ∨ ¬y₀): true, with x₀ = 1 and x₁ = 0. A clause of three
+  // makes terms of four literals (k = 4), the shorter ones padded with one or two constants
+  four: {
+    n: 2,
+    phi: [[X(0), X(1), Y(0)], [X(1, false), Y(0, false)]],
+    lines: {
+      // after the end, Black has only d₀ and d₁ left to set: c₁ ∧ d₁ ∧ ¬K′ ∧ ¬K2′
+      win: ['a0', 'c0', 'b1', 'c1', 'z', 'd1'],
+      // White answers y₀ = 0 with x₁ = 0 after x₀ = 0: ending makes z ∧ ¬a₀ ∧ ¬a₁ ∧ d₀ hold
+      lose: ['b0', 'd0', 'b1', 'c1', 'z'],
+      // White sets x₀ both ways: a₀ ∧ b₀ ∧ ¬K ∧ ¬K2
+      both: ['a0', 'c0', 'b0'],
+    },
+  },
 };
 
 /**
@@ -355,12 +386,13 @@ export function copyQBF({ n, phi }) {
 /**
  * The spec `buildInstance` takes, for a QBF { n, phi, lines }: `encode`'s game with White's
  * falsifiers named negatively (`encodeN` in G3Neg.lean), each side's controllers and the routes
- * each sends up in each side's frame, and the terms, the shortest padded with an unset constant to
- * k = 3 literals (W-LOSE with White's K, which Black's queen leaves by eF; B-LOSE with Black's K′).
+ * each sends up in each side's frame, and the terms, padded with unset constants to the longest's
+ * k literals: 3, or 4 with a clause of three (W-LOSE with White's K and K2, which Black's queens
+ * leave by eF; B-LOSE with Black's K′ and K2′).
  * A side's own variables go up by C, positively only, and the other side's by Q, both ways. Every
  * clock is used except the one a constant's C would release: its pawn never pushes, so C stays.
- * Each clause must have at most two literals, one of them Black's at most (k = 3; `copyQBF` turns
- * any QBF into one with at most one, the most a term's set-state queens allow: see "Blocking").
+ * Each clause must have at most three literals, one of them Black's at most (`copyQBF` turns any
+ * QBF into one with at most one, the most a term's set-state queens allow: see "Blocking").
  */
 export function specOf({ n, phi, lines = {} }, { spacing = 66 } = {}) {
   const G = encode(n, phi), Z = 4 * n;
@@ -370,12 +402,15 @@ export function specOf({ n, phi, lines = {} }, { spacing = 66 } = {}) {
   // encodeN: a White literal x_i is false when a_i is unset (¬a_i), ¬x_i when b_i is
   const falsifierN = (l) => (l.y ? [4 * l.i + (l.pos ? 3 : 2), true] : [4 * l.i + (l.pos ? 0 : 1), false]);
   const wLose = [...G.wLose.slice(0, G.wLose.length - phi.length), ...phi.map(cl => [[Z, true], ...cl.map(falsifierN)])];
-  const K = { b: 'K', w: "K'" };
+  const raw = { b: wLose.map(t => t.map(lit)), w: G.bLose.map(t => t.map(lit)) };
+  const k = Math.max(3, ...raw.b.map(t => t.length), ...raw.w.map(t => t.length));
+  const long = [...raw.b, ...raw.w].find(t => t.length > 4);
+  if (long) throw new Error(`the term ${long.join(' ∧ ')} has ${long.length} literals: an altar takes three or four queens`);
+  // the unset constants: as many on each side as its shortest terms (x_i or y_i set both ways) lack
+  const K = { b: ['K', 'K2'].slice(0, k - 2), w: ["K'", "K2'"].slice(0, k - 2) };
   const terms = {};
-  for (const [side, lose] of [['b', wLose], ['w', G.bLose]]) {
-    terms[side] = lose.map(t => t.map(lit)).map(t => (t.length === 2 ? [...t, `¬${K[side]}`] : t));
-    const long = terms[side].find(t => t.length !== 3);
-    if (long) throw new Error(`the term ${long.join(' ∧ ')} has ${long.length} literals: only k = 3 is built so far`);
+  for (const side of ['b', 'w']) {
+    terms[side] = raw[side].map(t => [...t, ...K[side].slice(0, k - t.length).map(c => `¬${c}`)]);
     const many = terms[side].find(t => t.filter(l => l[0] !== '¬').length > 2);
     if (many) throw new Error(`the term ${many.join(' ∧ ')} needs three set-state queens, which can be blocked (copyQBF first)`);
   }
@@ -394,7 +429,8 @@ export function specOf({ n, phi, lines = {} }, { spacing = 66 } = {}) {
   const vars = [...G.wVars, ...G.bVars].sort((a, b) => a - b);
   return {
     spacing,
-    controllers: [...vars.map(v => ctrl(name(v), white(v))), ctrl(K.w, false, true), ctrl(K.b, true, true)],
+    k,
+    controllers: [...vars.map(v => ctrl(name(v), white(v))), ...K.w.map(c => ctrl(c, false, true)), ...K.b.map(c => ctrl(c, true, true))],
     terms,
     lines,
   };
@@ -443,7 +479,7 @@ const even = (n) => n + (n % 2);
  * spec }: each side's board and layout in its own frame (W's seam is N - Y0).
  */
 export function buildInstance(spec = TINY) {
-  const plan = (side, Y0) => planSide({ Y0, controllers: sideControllers(spec, side), terms: spec.terms[side] });
+  const plan = (side, Y0) => planSide({ Y0, controllers: sideControllers(spec, side), terms: spec.terms[side], k: spec.k ?? 3 });
   const Y0 = even(plan('w', 0).need), N = even(Y0 + plan('b', 0).need);
   const B = buildSide(N, plan('b', Y0));
   const W = buildSide(N, plan('w', N - Y0));
@@ -540,6 +576,7 @@ export function checkConstantClocked(rows) {
 export function checkWindows(F) {
   const errs = [];
   errs.info = [];
+  const { NB, NW } = clockPieces(F.b.S.k);
   const REF = controllerWindow(clockRouteBoard({ nb: NB, nw: NW })), REFK = variant(REF, CONSTANT);
   const open = new Set(['13,28', '13,29', '19,28', '19,29', '7,0', '7,1']);
   const seen = new Map();
@@ -575,6 +612,7 @@ export function checkClocks(F, { only = null } = {}) {
   const errs = [];
   errs.info = [];
   const N = F.b.N, diagonalDone = new Set();
+  const { NB, NW } = clockPieces(F.b.S.k);
   const specs = { b: blackRoute({ n: NB, sb: sbOf(NB), zx: zxOf(NB), top: 0 }).spec, w: whiteRoute({ n: NW, sb: sbOf(NW), zx: zxOf(NW), top: 0 }).spec };
   const W0 = clockWatchers(CONTROLLER_PARTED_LAYOUT);
   for (const f of ['b', 'w']) {
@@ -702,8 +740,9 @@ export function checkCrossings(F, { arm = 2 } = {}) {
  * Each clause, in place (`checkClauseMate` in clausemate.mjs): its file is lost from its highest
  * crossing up to its altar; past the altar, every square of the exit, the corner and the turn's
  * file is lost or a stop, the junction is one and mates; from the last delay piece the junction
- * takes 2 moves; and with `fight`, the queens on its islands force mate in l + 4 moves against
- * every White defence there.
+ * takes 2 moves; and with `fight`, the queens on its islands force mate against every White
+ * defence there before White has had more than d + 2 moves elsewhere (d delay pieces), counted as
+ * the race counts it (`forcesPasses` in altar.mjs): a move White makes here costs both sides one.
  */
 export function checkClauses(F, { fight = false, only = null } = {}) {
   const errs = [];
@@ -719,14 +758,17 @@ export function checkClauses(F, { fight = false, only = null } = {}) {
       const up = [];
       for (let y = x + S.top + 1; y < h; y++) up.push(key(x, y));
       errs.push(...checkCorridors(rows, [...S.corridors], { answerable: true, only: up, ignore }).errs.map(e => `${tag}: ${e}`));
-      const gone = [S.A[j], key(x - 1, h - 1), key(x + 1, h - 1), S.exit[j][0], S.exit[j][1]];
+      // after the fight: A, the two pawns that took back there and the delay pieces are gone (the
+      // four-queen altar's third recapture is its first delay piece)
+      const nd = DELAY[S.k];
+      const gone = [S.A[j], key(x - 1, h - 1), key(x + 1, h - 1), ...S.exit[j].slice(0, nd)];
       const after = variant(rows, Object.fromEntries(gone.map(q => [q, '.'])));
       const [zx, zy] = sqOf(S.Z[j]);
       const tf = [];
       for (let y = zy + 1; y <= N - 2 && at_(rows, key(zx, y)) === '.'; y++) tf.push(key(zx, y));
-      const ride = checkRegion(rows, after, { Z: S.Z[j], file: [...S.exit[j].slice(2), S.Z[j], ...tf], corr: [...S.corridors, ...gone], strict: [], diagonal: [], J: S.J[j], K: S.K, ignore });
+      const ride = checkRegion(rows, after, { Z: S.Z[j], file: [...S.exit[j].slice(nd), S.Z[j], ...tf], corr: [...S.corridors, ...gone], strict: [], diagonal: [], J: S.J[j], K: S.K, ignore });
       errs.push(...ride.map(e => `${tag}: ${e}`));
-      const two = queenDistance(after, S.exit[j][1], [S.J[j]], 3);
+      const two = queenDistance(after, S.exit[j][nd - 1], [S.J[j]], 3);
       if (two !== 2) errs.push(`${tag}: from the last delay piece's square the junction takes ${two} moves, not 2`);
       let forced = null;
       if (fight) {
@@ -735,10 +777,10 @@ export function checkClauses(F, { fight = false, only = null } = {}) {
         const path = new Set([S.A[j], ...S.exit[j], S.Z[j], S.J[j]]);
         const onlyMv = (r, mv) => { const m = parse(mv); return m.to === S.A[j] || (path.has(m.from) && path.has(m.to)); };
         const done = (r) => at_(r, S.J[j]) === 'q';
-        forced = forces(start, done, t.length + 4, { only: onlyMv, ignore, id: diffId(start) });
-        if (!forced) errs.push(`${tag}: ${t.length} queens on its islands do not mate in ${t.length + 4} moves`);
+        forced = forcesPasses(start, done, nd + 2, t.length + nd + 4, { only: onlyMv, ignore, id: diffId(start) });
+        if (!forced) errs.push(`${tag}: ${t.length} queens on its islands do not mate before White has had ${nd + 3} moves elsewhere`);
       }
-      errs.info.push(`${tag}: stops past the altar ${ride.stops.join(' ')}${fight ? `; mate in ${t.length + 4}: ${forced}` : ''} (${((Date.now() - t0) / 1000).toFixed(0)} s)`);
+      errs.info.push(`${tag}: stops past the altar ${ride.stops.join(' ')}${fight ? `; mate while White has ${nd + 2} moves elsewhere: ${forced}` : ''} (${((Date.now() - t0) / 1000).toFixed(0)} s)`);
     });
   }
   return errs;
@@ -751,11 +793,12 @@ export function checkClauses(F, { fight = false, only = null } = {}) {
  * attacks the term that holds with the queens that carry it, each from home through its exit and
  * stop to its island and clause island, and then through the altar to mate. The defender answers
  * the first queen's leaving by stepping onto E in that controller, runs that clock, and takes back
- * on the altar whenever it can (`recapture`; without, it only runs its clock). Returns the moves
+ * on the altar with a pawn whenever it can (`recapture`; without, it only runs its clock). Returns the moves
  * (as `legal` names them, each after its side), the attacker, and a tally: the attacker's moves,
  * the defender's clock moves and its captures on the altar, the clock's length, and whether the
  * attacker's last move mates. The attack's moves through the altar are found by
- * `forces`, on the fewest moves that still force mate against every defence. `F`: the instance's
+ * `passesMove`: each forces mate against every defence there, leaving the defender the fewest
+ * moves elsewhere. `F`: the instance's
  * frames, if they are at hand.
  */
 export function playLine(I, { sets, recapture = true }, F = frames(I)) {
@@ -800,13 +843,16 @@ export function playLine(I, { sets, recapture = true }, F = frames(I)) {
   // along the leg's stations (sliding past the stop before the delay line, where it could wait),
   // then up its file to the junction in the defender's region
   const cc = S.ctrls.find(x => x.name === first.r.ctrl);
+  const { NW } = clockPieces(S.k);
   const leg = clockLeg(cc.L, N, whiteRoute({ n: NW, sb: sbOf(NW), zx: zxOf(NW), top: 0 }).spec);
   const clock = [key(...cc.L.c), key(...cc.L.E), ...leg.stations.filter(([, k]) => k !== 'stop').map(([q]) => q)].map(real);
   clock.push(realOf[o](F[o].S.clocks.find(x => x.ctrl === cc.name).J));
   let ticks = 0, takes = 0, attack = 0;
   const A = real(S.A[term]);
   const defend = () => {
-    const back = recapture && legal(rows, def).find(mv => { const p = parse(mv); return p.cap && p.to === A; });
+    // a pawn takes back; the four-queen altar's bishop, on the first delay square, would only lose
+    // a tempo: the queen it takes back would otherwise have to eat it there
+    const back = recapture && legal(rows, def).find(mv => { const p = parse(mv); return p.cap && p.to === A && p.piece === 'P'; });
     if (back) { rows = applyMove(rows, back); line.push(`${def}:${back}`); takes++; return; }
     play(def, clock[ticks], clock[ticks + 1]);
     if (++ticks === clock.length - 1) throw new Error(`the defender's clock reaches its junction first, on move ${Math.ceil(line.length / 2)}`);
@@ -825,22 +871,19 @@ export function playLine(I, { sets, recapture = true }, F = frames(I)) {
   const fx = S.file[term], ylo = Math.min(...S.cisl.filter(q => q.term === term).map(q => sqOf(q.at)[1])) - 3;
   const here = (s) => { const [x, y] = sqOf(s); return Math.abs(x - fx) <= 12 && y >= ylo; };
   const ignore = (m) => !here(parse(m).from);
-  const memo = new Map(), id = diffId(view());
-  let mate = false;
-  for (let k = 7; k > 0 && !mate; k--) {
-    const w = view();
-    let best = null;
-    for (let d = 1; d <= k && !best; d++) {
-      for (const mv of legal(w, 'b').filter(m => onlyMv(w, m))) {
-        const r1 = applyMove(w, mv);
-        if (done(r1) || (d > 1 && [...legal(r1, 'w').filter(m => !ignore(m)).map(m => applyMove(r1, m)), r1].every(r2 => forces(r2, done, d - 1, { only: onlyMv, ignore, memo, id })))) { best = mv; break; }
-      }
-    }
-    if (!best) throw new Error(`the attack finds no forced mate in ${k} from move ${Math.floor(line.length / 2) + 1}`);
+  // counted as the race counts it (`forcesPasses`): the defender's moves elsewhere, its clock's,
+  // are what the altar allows it, d + 2 of them for d delay pieces
+  const memo = new Map(), id = diffId(view()), nd = DELAY[S.k];
+  let mate = false, left = nd + 2;
+  for (let cap = S.terms[term].length + nd + 4; cap > 0; cap--) {
+    const best = left < 0 ? null : passesMove(view(), done, left, cap, { only: onlyMv, ignore, memo, id });
+    if (!best) throw new Error(`the attack finds no forced mate with the defender ${left} moves elsewhere, from move ${Math.floor(line.length / 2) + 1}`);
     const p = parse(best);
     move(real(p.from), real(p.to));
     if (load(rows, def).getStatus().outcome === 'checkmate') { mate = true; line[line.length - 1] += '#'; break; }
+    const before = takes;
     defend();
+    if (takes === before) left--;
   }
   return { line, attacker: att, term: S.terms[term], attack, ticks, takes, clock: clock.length - 1, mate };
 }
