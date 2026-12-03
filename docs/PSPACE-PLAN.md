@@ -345,6 +345,8 @@ The terms "x_i set both ways" (a_i ∧ b_i in W-LOSE, c_i ∧ d_i in B-LOSE) hav
 
 Its clocks matter. A queen with no clock would give its side free waiting moves, and a waiting move is not harmless: if Black could pass, White would have to choose x_{i+1} before Black chose y_i. With a constant controller, releasing its queen lets the other queen onto the clock square, as everywhere else. Every term then has three literals or more, provided every clause has two. So `encode`'s own games can be played, and `G3Pairs` is not needed.
 
+**The constant must be unset.** A set-state literal can be blocked (see "Blocking" under "What is missing"), and with the set constant the terms a_i ∧ b_i and c_i ∧ d_i need three set-state queens, one more than the races allow. So the constant is a controller whose flip pawn cannot push. Its queen leaves by eF and carries the literal ¬K, which is always true. B-LOSE takes the mirror image, an unset constant of Black's whose white queen leaves by its eF.
+
 **The one-way controller.** The other way makes "set x_i both ways" impossible. A pair of White's variables, a_i (x_i set true) and b_i (x_i set false), shares one black target T on a square s. Two white flip pawns Fa and Fb stand diagonally below it, on p0a and p0b. Setting a_i is Fa taking T, and setting b_i is Fb taking T. Once one of them stands on s, the other has nothing left to take. Each variable keeps a merged controller (for a_i; b_i is the mirror image about s's file):
 - **eTa**, Q's exit for "a_i true", is the square Fa guards from home besides s. It is safe once Fa has gone;
 - **eFa**, Q's exit for "a_i false", is a square a pawn on s guards. It is safe only while neither pawn has moved. A pair's negative literals only ever occur together ("x_i unset"), so that is all a false literal needs;
@@ -370,16 +372,18 @@ The smallest QBF that uses every kind of term is ∃x₀ ∀y₀ (x₀ ∨ y₀)
 
 | formula | term | why | literal queens |
 |---|---|---|---|
-| W-LOSE | a₀ ∧ b₀ (∧ K) | x₀ set both ways | Qa₀ by eT, Qb₀ by eT, the constant's Q |
+| W-LOSE | a₀ ∧ b₀ (∧ ¬K) | x₀ set both ways | Qa₀ by eT, Qb₀ by eT, the unset constant's Q by eF |
 | W-LOSE | c₀ ∧ ¬a₀ ∧ ¬b₀ | y₀ set before x₀ | Black's own C in c₀'s controller, Qa₀ by eF, Qb₀ by eF |
 | W-LOSE | d₀ ∧ ¬a₀ ∧ ¬b₀ | likewise | the same with d₀ |
 | W-LOSE | z ∧ ¬a₀ ∧ ¬b₀ | ended before choosing x₀ | Qz by eT, Qa₀ by eF, Qb₀ by eF |
-| W-LOSE | z ∧ b₀ ∧ d₀ | ended with x₀ ∨ y₀ false | Qz, Qb₀ by eT, Black's C in d₀'s controller |
-| W-LOSE | z ∧ b₀ ∧ c₀ | ended with x₀ ∨ ¬y₀ false | Qz, Qb₀ by eT, Black's C in c₀'s controller |
-| B-LOSE | c₀ ∧ d₀ (∧ K) | y₀ set both ways | White's queens in c₀'s and d₀'s controllers by eT, the constant's C |
+| W-LOSE | z ∧ ¬a₀ ∧ d₀ | ended with x₀ ∨ y₀ false | Qz by eT, Qa₀ by eF, Black's C in d₀'s controller |
+| W-LOSE | z ∧ ¬a₀ ∧ c₀ | ended with x₀ ∨ ¬y₀ false | Qz by eT, Qa₀ by eF, Black's C in c₀'s controller |
+| B-LOSE | c₀ ∧ d₀ (∧ ¬K′) | y₀ set both ways | White's queens in c₀'s and d₀'s controllers by eT, the mirrored unset constant's white queen by eF |
 | B-LOSE | z ∧ ¬c₀ ∧ ¬d₀ | y₀ unset after the end | White's C in z's controller, White's queens in c₀'s and d₀'s controllers by eF |
 
-So the board holds six controllers: White's for a₀, b₀ and z, Black's for c₀ and d₀ (mirrored), and the constant. Black's crossing region has eight literal channels (a₀, ¬a₀, b₀, ¬b₀, z, c₀, d₀, K) and six clause files with 18 islands. White's has six literal channels and two clause files with 6 islands. Every term has three literals, so every altar is `FILE_ALTAR_ROWS` and no term needs a delay line of its own. Channels nobody uses (¬z, and White's a₀ and b₀ for n = 1) end short of the region, as in Fraenkel and Lichtenstein.
+The last two W-LOSE clause terms name x₀'s falsifier negatively (¬a₀ rather than b₀), and the constants are unset, so that no term needs more than two set-state queens (see "Blocking" under "What is missing").
+
+So the board holds seven controllers: White's for a₀, b₀ and z, Black's for c₀ and d₀ (mirrored), and two unset constants, White's K for Black's attack and the mirrored K′ for White's. Black's crossing region has eight literal channels (a₀, ¬a₀, b₀, ¬b₀, z, c₀, d₀, ¬K) and six clause files with 18 islands. White's has six literal channels (c₀, ¬c₀, d₀, ¬d₀, z, ¬K′) and two clause files with 6 islands. Every term has three literals, so every altar is `FILE_ALTAR_ROWS` and no term needs a delay line of its own. Channels nobody uses (¬z, and White's a₀ and b₀ for n = 1) end short of the region, as in Fraenkel and Lichtenstein.
 
 **Timing, as in Fraenkel and Lichtenstein (§3).** Let k be the most literals in a term (here 3), and t the moves a literal queen needs from home to its clause channel. For them t = 8: two in the controller, one to the switch, four in it, one onto the clause channel. Say the term holds after White's move. Then Black brings its l queens onto the clause channel in lt moves. White takes j of them at the altar, which costs Black j + 1 capture moves. The survivor rides a delay line of (k − l)t and two more moves to mate, kt + j + 3 moves in all. Meanwhile White's queen in the controller the first queen left enters White's clock channel, whose delay line makes White's mate take kt + j + 3 moves too. Black moves first, so Black wins by one move. If the term is false, some queen needs t + 1 moves, and White wins by one. Here t is the moves from Q's home to the clause file: the exit, the stops of the channel, the switch, one move along the literal diagonal to the island (a queen slides past any number of empty squares), one onto the file. Every literal route must take exactly t moves.
 
