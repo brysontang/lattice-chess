@@ -9,7 +9,7 @@
  * The legs were found with z3 (`scripts/design/merged_controller.py --bclock / --wclock`).
  */
 import { pathToFileURL } from 'node:url';
-import { legal, variant } from './controller.mjs';
+import { CONTROLLER_CFILE_LEG, CONTROLLER_PARTED_LAYOUT, CONTROLLER_V_LEGS, checkControllerV, legal, variant } from './controller.mjs';
 import { cleanCapture } from './crossing.mjs';
 
 const key = ([x, y]) => `${x},${y}`;
@@ -187,4 +187,49 @@ export function exploreClock(rows, L, side, leg, { watchers = {}, gaps = [], upT
     }
   }
   return errs;
+}
+
+/**
+ * Where the other queen may stand once it has left, by clock and state: its exit and the stops of
+ * its routes. Black's clock runs once C has gone, from p0 down to its turn; White's once Q has
+ * gone, by eF and the not-v stop (unset) or by eT, the v stop and the v corner (set).
+ */
+export function clockWatchers(L = CONTROLLER_PARTED_LAYOUT) {
+  const { notV, v } = CONTROLLER_V_LEGS;
+  return {
+    b: { set: [key(L.p0), CONTROLLER_CFILE_LEG.stop] },
+    w: { unset: [key(L.eF), notV.stop], set: [key(L.eT), v.stop, v.corner] },
+  };
+}
+
+/** The first index of a leg's rest within `m` squares of the edge of an N x N board: past it the queen runs on. */
+export function runsOff(leg, N, m = 2) {
+  const i = leg.rest.findIndex(q => { const [x, y] = sqOf(q); return x < m - 1 || y < m || x > N - m || y > N - 1 - m; });
+  return i < 0 ? Infinity : i;
+}
+
+/**
+ * Engine check of a controller with both clock legs (`legs`: side -> { spec, gaps }): every
+ * position of each clock's progress (`exploreClock`), and everything `checkControllerV` checks,
+ * with the clocks' first stops replaced by their legs. Returns the errors, with `answerable` (by
+ * side) and `positions` (by side).
+ */
+export function checkClocks({ rows, legs, quiet = false }) {
+  const L = CONTROLLER_PARTED_LAYOUT, N = rows.length, W = clockWatchers(L);
+  const r = [];
+  r.answerable = {};
+  r.positions = {};
+  for (const [side, { spec, gaps = [] }] of Object.entries(legs)) {
+    const leg = clockLeg(L, N, spec);
+    const errs = exploreClock(rows, L, side, leg, { watchers: W[side], gaps, upTo: runsOff(leg, N) });
+    r.push(...errs);
+    r.answerable[side] = errs.answerable;
+    r.positions[side] = errs.positions;
+  }
+  const legged = Object.keys(legs).map(s => (s === 'b' ? 'blackClock' : 'whiteClock'));
+  r.push(...checkControllerV({ quiet: true, rows, legged }));
+  if (!quiet) {
+    console.log(r.length ? r.join('\n') : `the clocks: every position of each clock's progress holds (${Object.entries(r.positions).map(([s, n]) => `${s === 'b' ? 'Black' : 'White'} ${n}`).join(', ')} positions; answerable ${Object.entries(r.answerable).map(([s, a]) => `${s === 'b' ? 'Black' : 'White'} ${a.join(' ') || '-'}`).join(', ')}), and the controller's scenarios hold`);
+  }
+  return r;
 }
