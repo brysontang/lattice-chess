@@ -17,7 +17,8 @@ Requirements:
   free square s in the middle band (next to D_2..D_{k-1}) holds what s + dir holds.
 
     python3 scripts/design/delay.py [--dir 1,1] [--k 4] [--size 19] [--margin 2] [--period]
-        [--checker | --vband [--rev [--revband PpP.BP]]] [--spacing 1] [--ends] [--clock [--pushes 2] [--loose] [--stops]] [--near R]
+        [--checker | --vband [--rev [--revband PpP.BP]]] [--spacing 1] [--ends [entry|exit]] [--base FILE]
+        [--clock [--pushes 2] [--loose] [--stops]] [--near R]
         [--core | --finecore]
 
 --checker puts the checkerboard below the corridor instead of White's wall (a corridor up and to
@@ -35,7 +36,8 @@ cannot take back), unless it goes back to a square she has stood on.
 --rev (with --vband, spacing 1) puts under the line the band the other way round, white pawns under
 the delay squares and black pawns beside them, which the engine finds sound along the middle of a
 line; --revband gives that band for k = 1..6 (default PpP.BP; .pP.BP leaves the squares under the
-delay squares empty). --ends then has z3 place pieces only around the line's two ends.
+delay squares empty). --ends then has z3 place pieces only around the line's two ends (or only
+one: --ends entry, --ends exit), and --base FILE starts from a board, e.g. with one end found.
 
 --stops lets the corridor squares just before and just after the line be stops instead of lost
 squares (with --clock): a queen may wait there, which only costs Black a tempo.
@@ -113,10 +115,18 @@ if REV:
         k = x - y - c0
         if k in REV_BAND and y >= SEAM and DEL[0][0] - DEL[0][1] == c0 and DEL[0][0] <= -(-(x + y + c0) // 2) <= DEL[-1][0]:
             bg[(x, y)] = REV_BAND[k]
+if '--base' in sys.argv:
+    # (--base FILE) the board to start from, N rows top first: e.g. one end of a line already found
+    rows = [r.strip() for r in open(opt('--base', '')) if r.strip() and set(r.strip()) <= set('.KkPpBbRrNnQq')]
+    assert len(rows) == N, f'--base must be {N} x {N}'
+    for (x, y) in list(bg):
+        bg[(x, y)] = rows[N - 1 - y][x]
 core = DEL + between + before[-2:] + after[:2]
 if '--ends' in sys.argv:
-    # (--ends) z3 places pieces only around the two ends of the line; the middle is given
-    core = before[-2:] + DEL[:2] + DEL[-2:] + after[:2]
+    # (--ends [entry|exit]) z3 places pieces only around the two ends of the line, or one of them;
+    # the middle is given
+    which = opt('--ends', '')
+    core = (before[-2:] + DEL[:2] if which != 'exit' else []) + (DEL[-2:] + after[:2] if which != 'entry' else [])
 free = sorted({(x, y) for (cx, cy) in core for x in range(cx - M, cx + M + 1) for y in range(cy - M, cy + M + 1)
                if 1 <= x <= N - 2 and SEAM + 1 <= y <= N - 3 and (x, y) not in corr} | (set(DEL) & set(core)))
 Gd = Gadget(N, bg, free, alpha='.PpBbRr')

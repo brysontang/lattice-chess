@@ -411,8 +411,9 @@ test('PSPACE plan: both clocks run from E past a delay line of any length to a c
   // clockroute.mjs: CONTROLLER_CLOCK_ROWS on a larger board, Black's leg on up x - y = 5 through a
   // delay line (its two ends from delay.py, its middle repeated) to a corner and a file, White's the
   // same mirrored. Every position of each clock's progress holds, with all of the other side's
-  // pushes (docs/PSPACE-PLAN.md, "Clocks")
-  for (const [nb, nw, pos] of [[8, 8, { b: 24, w: 28 }], [6, 12, { b: 20, w: 36 }]]) {
+  // pushes (docs/PSPACE-PLAN.md, "Clocks"). Lines of both parities (an entry for each parity of
+  // SB), from the shortest, 4 and 5; 9 and 8 run the two clocks equally long
+  for (const [nb, nw, pos] of [[8, 8, { b: 24, w: 28 }], [9, 8, { b: 26, w: 28 }], [4, 5, { b: 16, w: 22 }], [5, 12, { b: 18, w: 36 }]]) {
     const board = clockRouteBoard({ nb, nw });
     const res = checkClockRoutes(board);
     assert.deepEqual([...res.b], []);

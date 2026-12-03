@@ -30,26 +30,31 @@ export const V_BAND = { 1: 'pp', 2: 'PP', 3: '.p', 4: 'BP', 5: '.P', 6: 'BP' };
 export const DELAY_ZONE = '.pP.BP';
 
 /**
- * A delay line's two ends (`delay.py --k 8 --spacing 1 --margin 3 --size 27 --vband --rev --ends
- * --clock --loose --stops --pushes 1 --near 3`, then pared down with the engine): the squares that
- * differ from the plain band, relative to the stop SB just before the line (`entry`) and to the
- * line's last piece (`exit`). SB is a stop: a queen may wait there, or slide past it onto the first
- * piece. SB's x is odd, since the band's phase depends on the parity of x; so the line can only be
- * cut in its middle and stretched by an even number of pieces. Any n >= 6 of that parity works.
+ * A delay line's two ends: the squares that differ from the plain construction (the plain band, the
+ * corridor, the pieces with `DELAY_ZONE` in their rows), relative to the stop SB just before the
+ * line (`entry`) and to the line's last piece (`exit`). SB is a stop: a queen may wait there, or
+ * slide past it onto the first piece. The band's phase depends on the parity of x, and so do the
+ * ends. The exit holds where the last piece's x is odd: z3 finds none where it is even
+ * (`--ends exit --base`). There is an entry for each parity of SB's x, indexed by it. So a line of
+ * any n >= 4 pieces works, with its last piece on an odd x. Found with `delay.py --vband --rev
+ * --revband .pP.BP --ends --clock --loose --stops --pushes 1 --near 3` (8 pieces on 27 x 27, SB
+ * odd; 13 on 33 x 33, SB even), then pared down with the engine.
  */
 export const CLOCK_LINE = {
-  entry: {
-    '1,-3': 'B', '2,-3': 'P', '3,-3': 'B', '1,-2': '.', '2,-2': 'P', '3,-2': '.', '4,-2': 'P',
-    '1,-1': '.', '2,-1': 'P', '3,-1': '.', '4,-1': 'P', '1,0': '.', '2,0': 'p', '3,0': '.', '4,0': 'P',
-    '5,0': 'B', '6,0': 'P', '2,1': 'p', '3,1': '.', '0,3': 'R',
-  },
+  entry: [
+    { '1,-1': '.', '2,-1': 'P', '3,-1': '.', '1,0': '.', '2,0': 'p', '5,0': 'B', '2,1': 'p', '3,1': '.', '-1,2': 'R' },
+    {
+      '1,-3': 'B', '2,-3': 'P', '3,-3': 'B', '1,-2': '.', '2,-2': 'P', '3,-2': '.', '4,-2': 'P',
+      '1,-1': '.', '2,-1': 'P', '3,-1': '.', '4,-1': 'P', '1,0': '.', '2,0': 'p', '3,0': '.', '4,0': 'P',
+      '5,0': 'B', '6,0': 'P', '2,1': 'p', '3,1': '.', '0,3': 'R',
+    },
+  ],
   exit: {
     '2,-3': 'P', '1,-2': '.', '2,-2': 'P', '-4,-1': 'R', '0,-1': 'p', '1,-1': '.', '3,-1': 'B',
     '4,-1': 'R', '2,0': 'P', '3,0': '.', '4,0': 'B', '5,0': 'R', '6,0': 'B',
   },
   stop: 'before',
-  parity: 1,
-  min: 6,
+  min: 4,
 };
 
 /**
@@ -69,10 +74,11 @@ const swap = (p) => (p === '.' ? '.' : p === p.toUpperCase() ? p.toLowerCase() :
  * from x0 on (left of it the controller's own board holds the leg and its band), and the leg's spec
  * for `clockLeg`. The queen takes (14,9), slides on up x - y = 5 to SB = (sb, sb - 5), takes the n
  * pieces of the line, slides on to the corner Z = (zx, zx - 5) and up the file x = zx to y = top.
+ * SB stands where the line's last piece, sb + n, has an odd x: by default on x = 27 or 28.
  */
-export function blackRoute({ n, sb = 27, zx, top, line = CLOCK_LINE, x0 = 24 }) {
-  if (n < line.min || (n - line.min) % 2) throw new Error(`this line takes ${line.min}, ${line.min + 2}, ... pieces`);
-  if (sb % 2 !== line.parity) throw new Error(`SB's x must be ${line.parity ? 'odd' : 'even'}`);
+export function blackRoute({ n, sb = firstStop(n), zx, top, line = CLOCK_LINE, x0 = 24 }) {
+  if (n < line.min) throw new Error(`this line takes at least ${line.min} pieces`);
+  if ((sb + n) % 2 !== 1) throw new Error("the line's last piece must stand on an odd x");
   if (zx % 2 !== 1 || zx < sb + n + 7) throw new Error('the corner must be odd and clear of the line');
   const m = new Map();
   const zy = zx - 5;
@@ -89,7 +95,7 @@ export function blackRoute({ n, sb = 27, zx, top, line = CLOCK_LINE, x0 = 24 }) 
     for (let k = 1; k <= 6; k++) m.set(key(x + k, y), DELAY_ZONE[k - 1]);
   }
   const put = (o, patch) => { for (const [d, p] of Object.entries(patch)) { const [dx, dy] = d.split(',').map(Number); m.set(key(o[0] + dx, o[1] + dy), p); } };
-  put([sb, sb - 5], line.entry);
+  put([sb, sb - 5], line.entry[sb % 2]);
   put([sb + n, sb + n - 5], line.exit);
   for (let y = zy + 1; y <= top; y++) m.set(key(zx, y), '.');
   put([zx, zy], CLOCK_CORNER);
@@ -118,11 +124,12 @@ export function whiteRoute({ x0 = 24, ...opts }) {
 
 /**
  * The board with both routes: `CONTROLLER_CLOCK_ROWS` at (0, B) on an N x N board, plain walls
- * around it, the kings in the corners. Returns the rows, the layout and the clocks' watchers and
- * gaps moved by B, and both legs' specs.
+ * around it, the kings in the corners. nb and nw are the clocks' delay pieces, any n >= 4 each; by
+ * default each corner lies on the first of the region's files clear of its line. Returns the rows,
+ * the layout and the clocks' watchers and gaps moved by B, and both legs' specs.
  */
-export function clockRouteBoard({ nb = 8, nw = 8, sbb = 27, sbw = 27, zb, zw, B, N, line = CLOCK_LINE } = {}) {
-  zb ??= nextOdd(sbb + nb + 7); zw ??= nextOdd(sbw + nw + 7);
+export function clockRouteBoard({ nb = 8, nw = 8, sbb = firstStop(nb), sbw = firstStop(nw), zb, zw, B, N, line = CLOCK_LINE } = {}) {
+  zb ??= nextFile(sbb + nb + 7); zw ??= nextFile(sbw + nw + 7);
   B ??= zw - 20 + 12; N ??= Math.max(zb + 8, B + zb - 5 + 14);
   const black = blackRoute({ n: nb, sb: sbb, zx: zb, top: N - B - 4, line });
   const white = whiteRoute({ n: nw, sb: sbw, zx: zw, top: B + 15 - 3, line });
@@ -142,7 +149,11 @@ export function clockRouteBoard({ nb = 8, nw = 8, sbb = 27, sbw = 27, zb, zw, B,
   return { rows, B, L, watchers, gaps: { b: [up('13,10')], w: [] }, specs: { b: black.spec, w: white.spec }, corners: { b: [zb, zb - 5 + B], w: [zw, 20 - zw + B] } };
 }
 
-function nextOdd(x) { return x % 2 ? x : x + 1; }
+/** The default SB: on x = 27 or 28, so that the line's last piece stands on an odd x. */
+function firstStop(n) { return 27 + (n % 2); }
+
+/** The region's files lie six apart, on x = 1 (mod 6) in the controller's coordinates, like the v and not-v files (x = 19, 13). */
+export function nextFile(x) { return x + ((((1 - x) % 6) + 6) % 6); }
 
 /**
  * The controller's own 30 x 30 window of a route board, kings in its corners, for the controller's

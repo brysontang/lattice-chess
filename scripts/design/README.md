@@ -35,8 +35,10 @@ and need Python 3 with `pip install z3-solver`. The JS engine and `npm test` do 
   emptied squares (`--pushes` deep), `--loose` lets a lost square be one where Black can take back,
   and `--stops` lets the squares just before and after the line be stops. `--rev` (`--revband`)
   gives the band under the delay pieces, and `--ends` has z3 place pieces only around the line's two
-  ends; `--near R` freezes the walls further out. The clocks' delay line came from `--k 8 --spacing 1
-  --margin 3 --size 27 --vband --rev --ends --clock --loose --stops --pushes 1 --near 3`
+  ends (`--ends entry` or `--ends exit`: one of them, the rest from a board given with `--base`);
+  `--near R` freezes the walls further out. The clocks' delay line came from `--k 8 --spacing 1
+  --margin 3 --size 27 --vband --rev --revband .pP.BP --ends --clock --loose --stops --pushes 1
+  --near 3`, and its start for SB on an even x from the same with `--k 13 --size 33`
   (`CLOCK_LINE` in `scripts/gadgets/clockroute.mjs`).
 - `mate.py`: the coup-de-grace channel, which ends at White's king; a queen that reaches one of its
   junctions mates (`scripts/gadgets/mate.mjs`). The model has no king moves, so this script
