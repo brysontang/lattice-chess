@@ -83,10 +83,11 @@ export function clockLeg(L, N, spec) {
  * - the other side has no capture and no other move;
  * - the clock side moves only its queen and pawns that push into emptied squares (and, unset,
  *   White's flip pawn). The queen's other moves lose it at once, unless they go back to a square
- *   it has stood on or home, take a piece of `gaps`, go to a square the other queen guarded from
- *   home (a released queen's extra moves, inside the controller, `checkControllerV`'s), or run on
- *   into the leg's rest from index `upTo` on. Those only cost the clock side tempo, so they are not
- *   followed (docs/PSPACE-PLAN.md, "Clocks").
+ *   it has stood on (also taking a pawn the other side has pushed there) or home, take a piece of
+ *   `gaps`, go to a square the other queen guarded from home (a released queen's extra moves,
+ *   inside the controller, `checkControllerV`'s), or run on into the leg's rest from index `upTo`
+ *   on. Those only cost the clock side tempo, so they are not followed (docs/PSPACE-PLAN.md,
+ *   "Clocks").
  * Returns the errors, with `answerable` (squares where the other side's capture of the queen can
  * be answered), `positions` (how many were explored) and `path` (the moves to the first error).
  */
@@ -178,7 +179,7 @@ export function exploreClock(rows, L, side, leg, { watchers = {}, gaps = [], upT
       for (const m of mine) {
         if (m.from !== qsq || (i < n && forward(m))) continue;
         // (stopping on the rest of its line is lost but far out, where the line meets plain wall)
-        if (m.cap ? gaps.includes(m.to) : (m.to === home || stood.has(m.to) || freed.has(m.to) || far.has(m.to))) continue;
+        if (m.cap ? (gaps.includes(m.to) || stood.has(m.to)) : (m.to === home || stood.has(m.to) || freed.has(m.to) || far.has(m.to))) continue;
         const after = apply(b, m);
         if (cleanCapture(after, other, m.to)) continue;
         if (legal(after, other).some(r => r.endsWith(`x${m.to}`))) { if (!errs.answerable.includes(m.to)) errs.answerable.push(m.to); continue; }

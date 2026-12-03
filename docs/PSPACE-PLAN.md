@@ -453,7 +453,7 @@ So the board holds seven controllers: White's for a₀, b₀ and z, Black's for 
    - the queen is safe, also from the other queen on its exit or a stop of its route, and can go on;
    - a push that attacks it is answered by its next move on;
    - the walls stay still but for those pushes;
-   - every other move of the queen loses it, goes back to a square it has stood on or home, takes a piece of the gap, or goes to a square the other queen guarded from home.
+   - every other move of the queen loses it, goes back to a square it has stood on (also taking a pawn the other side pushed there) or home, takes a piece of the gap, or goes to a square the other queen guarded from home.
 
    The leg's run-on is plain wall, where a queen that stops is lost. Squares beyond the area a window can cover are left to it.
 5. **White's side.** The mirror image (`mirror`), with the white region below the controllers and the black king at the bottom.

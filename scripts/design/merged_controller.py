@@ -65,8 +65,9 @@ clock queen on the clock square, on each delay piece and corner in turn, and gon
 line. There it is safe, also from the other queen on its exit or on a stop of its route; both
 sides' walls stay still, but for pawns that push into squares that have been emptied (the other
 side's pushes are followed, --pushes N deep, 2 by default; a push that attacks the queen must be
-answered by its next move on); and the clock queen can go on, go back to a square it has stood on,
-home, or to a square the other queen guarded from home, or move only where it is lost. Its moves
+answered by its next move on); and the clock queen can go on, go back to a square it has stood on
+(also taking a pawn pushed there), home, or to a square the other queen guarded from home, or move
+only where it is lost. Its moves
 off the route are not followed: they only cost its side tempo. Black's clock is checked set only
 (C can only leave a set controller). --bgap and --wgap list squares x,y;x,y whose pieces the
 clock queen may take for free: the gap a controller cannot close (docs/PSPACE-PLAN.md, "Clocks").
@@ -809,8 +810,9 @@ for side, L in CLOCKS.items():
                 quiet_only(o, me, {p0} if (me == 'w' and st is UNSET) else set(), vacated, pawns_only=True)
             else:
                 # (unset, White's flip pawn may still push; the queen may take the next delay piece,
-                # a piece of the gap, or one on its line past the window)
-                ex = ({nxt} if nkind == 'del' else set()) | set(gaps) | set(L['beyond'])
+                # a piece of the gap, one on its line past the window, or a pawn the other side has
+                # pushed onto a square she has stood on: that only takes her back)
+                ex = ({nxt} if nkind == 'del' else set()) | set(gaps) | set(L['beyond']) | {d for d in extra if d in stood and d != qsq}
                 quiet_only(o, me, {qsq} | ({p0} if (me == 'w' and st is UNSET) else set()), vacated,
                            exempt=ex, lose_ok={qsq: qch}, pawns_only=True)
                 for (f, t), e in groups(o, me).items():
