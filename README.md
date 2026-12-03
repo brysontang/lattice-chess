@@ -100,6 +100,7 @@ npm run crosscheck
 │       ├── controller.mjs    # Boolean controllers: the chooser and the merged controller
 │       ├── clock.mjs         # The clocks' legs out of the controller
 │       ├── clockroute.mjs    # Each clock's route on: a delay line of any length, a corner, a file
+│       ├── clockmate.mjs     # Black's clock from E up across the region to mate, on one board
 │       ├── segment.mjs       # Guarded segments: channels, hostile lines, a turn
 │       ├── crossing.mjs      # Channel crossings and whole crossing regions
 │       ├── altar.mjs         # Altars: a clause's queens fight their way past a pawn

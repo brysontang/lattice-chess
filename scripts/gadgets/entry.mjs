@@ -72,7 +72,8 @@ export const V_ENTRY = {
  * clause file x = clause meets each diagonal. Each route's file runs on down from the region to
  * its stop. Returns { rows, N, names, isl, cisl, corridors, clash, ctrl }: islands per route, and
  * the squares where the region would have run into the controller (none, for a usable layout).
- * `ctrl.opts` can give the layout other defaults.
+ * `ctrl.opts` can give the layout other defaults. `above` adds diagonals over the routes' (such as
+ * the coup de grace's), `strict` crossings that get the strict patch and `islands` more islands.
  */
 /** The unset constant with the region on top: only its not-v channel comes up (`checkConstant`). */
 export const CONSTANT_ENTRY = { ...V_ENTRY, rows: CONSTANT_ROWS, constant: true, routes: { notV: V_ENTRY.routes.notV } };
@@ -103,7 +104,7 @@ export const ISLAND_GATE = [[-3, 3, 'B'], [-2, 3, 'P'], [-1, 3, 'B'], [0, 3, 'P'
  * file above stays a dead end of the region. Each island gets `ISLAND_GATE`.
  */
 export function buildEntry(ctrl = PARTED_ENTRY, opts = {}) {
-  const { N = 96, lo = 40, D = 21, bottom = 24, c0 = 1, clause = 37, stair = false } = { ...ctrl.opts, ...opts };
+  const { N = 96, lo = 40, D = 21, bottom = 24, c0 = 1, clause = 37, stair = false, above = [], strict = [], islands = [] } = { ...ctrl.opts, ...opts };
   const seam = ctrl.L.p0[1] + 1;
   const names = Object.keys(ctrl.routes);
   const diags = names.map((_, k) => lo + D * (names.length - 1 - k));
@@ -114,7 +115,7 @@ export function buildEntry(ctrl = PARTED_ENTRY, opts = {}) {
   const files = [];
   for (let a = c0; a < N - 2; a += 6) files.push(a);
   for (const n of names) if (!files.includes(ctrl.routes[n].x)) throw new Error(`${n}: file ${ctrl.routes[n].x} is not a file of the region`);
-  const grid = buildGrid({ N, files, diags, yb: seam - 1, islands: [...Object.values(isl), ...Object.values(cisl)], bottom });
+  const grid = buildGrid({ N, files, diags: [...above, ...diags], yb: seam - 1, islands: [...Object.values(isl), ...Object.values(cisl), ...islands], strict, bottom });
   const g = Array.from({ length: N }, (_, y) => [...grid.rows[N - 1 - y]]);
   const plain = (x, y) => (y >= seam ? 'P' : 'p');
   const clash = [];
@@ -193,14 +194,15 @@ export function checkRoute(rows, L, st, route, corridors, { answerable = true } 
  * file to its island, along its diagonal to the clause island and up the clause file is lost or a
  * proper stop (`checkRoute`), the islands among the stops; from its exit a queen reaches its island
  * in 2 moves and its clause island in 3, and every other route's islands only later (in at least 3
- * and 4). Returns the failures, with `info` per route.
+ * and 4). Returns the failures, with `info` per route. With `controller` false the controller's
+ * scenarios are left to the caller (a controller with clock legs has its own check).
  */
-export function checkEntry(E = buildEntry()) {
+export function checkEntry(E = buildEntry(), { controller = true } = {}) {
   const { rows, ctrl, names, N } = E;
   const L = ctrl.L;
   const errs = [];
   if (E.clash.length) errs.push(`the region runs into the controller at ${E.clash.join(' ')}`);
-  errs.push(...checkMerged(rows, L, { relaxed: true, captures: true, clean: false, constant: !!ctrl.constant }).map(e => `controller: ${e}`));
+  if (controller) errs.push(...checkMerged(rows, L, { relaxed: true, captures: true, clean: false, constant: !!ctrl.constant }).map(e => `controller: ${e}`));
   const SET = { [key(L.p0)]: '.', [key(L.p1)]: 'P' };
   errs.info = {};
   for (const n of names) {

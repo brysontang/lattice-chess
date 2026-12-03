@@ -518,6 +518,22 @@ So the board holds seven controllers: White's for a₀, b₀ and z, Black's for 
    - every square of the file, from where it comes up through White's wall, is lost or a stop.
 
    A queen that steps across trades itself for a pawn, which costs only its own side, and the clock's queen slides past. The same holds for any other corridor of the clock's side that would cross its route after the delay line. So in the global layout, neighbouring controllers stand far enough apart for each clock's leg to reach its corner before the next controller's files (about n + 40 columns), and clock files cross literal diagonals only strictly.
+
+   **From E to mate.** [`clockmate.mjs`](../scripts/gadgets/clockmate.mjs) puts Black's whole clock on one board, built from the parts above:
+   - the controller with both clock legs;
+   - Black's route through its delay line to its corner;
+   - the region on top with both literal routes (`V_ENTRY` on the staircase layout);
+   - above them, the coup de grace's diagonal with White's king at its top end (`CDG_CORNER`).
+
+   The clock's file runs up from the corner through White's wall, across both literal diagonals at strict crossings, to its junction on the coup de grace's diagonal. The region's other files cross that diagonal strictly too. In the full layout they end at their altars below it, and only clock files and altar exits reach it. The engine confirms, for 4, 5, 8, 9 and 12 delay pieces (146 × 146, and 158 × 158 where the corner lies higher):
+   - the controller's scenarios hold on its window, and nothing outside the controller moves;
+   - every position of the clock's progress from E to its corner holds (`exploreClock`);
+   - every square of the clock's file in the region is lost or a stop, and from a stop the queen moves only along its file or where it is lost; the junction is a stop;
+   - at every strict crossing no queen steps across;
+   - a queen on the junction mates, and on the coup de grace's diagonal a queen is lost or mates;
+   - from the corner the queen reaches the junction in one move, so the clock mates on its (n + 4)th move.
+
+   With `--routes` it checks the literal routes on the same board as well (`checkEntry`): each still reaches its island in 2 moves from its exit and its clause island in 3. `npm test` checks 4 pieces; `npm run test:slow` checks 9, with the routes.
 5. **White's side.** The mirror image (`mirror`), with the white region below the controllers and the black king at the bottom.
 
 The engine cannot solve a board this size, but it can check every part in place: walls frozen, corridors lost or stops, each controller's scenarios, each route's length, each altar's fight, and the intended play line from the first move to mate.

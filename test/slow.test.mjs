@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { check as checkRegion } from '../scripts/gadgets/region.mjs';
 import { buildEntry, checkEntry, V_ENTRY, CONSTANT_ENTRY } from '../scripts/gadgets/entry.mjs';
 import { cOnEntry } from '../scripts/gadgets/backlash.mjs';
+import { buildClockMate, checkClockMate } from '../scripts/gadgets/clockmate.mjs';
 
 test('PSPACE plan: a crossing region for two clauses, their altars and one coup-de-grace channel: three queens on a clause\'s islands mate in 6 moves', () => {
   // the crossings on the other files are buildGrid's through-crossings (the grid test in engine.test.mjs);
@@ -32,4 +33,15 @@ test('PSPACE plan: the staircase layout with both routes and with the constant â
       assert.deepEqual(v.safeCaptures, []);
     }
   }
+});
+
+test('PSPACE plan: Black\'s clock to mate with 9 delay pieces, and the literal routes on the same board', () => {
+  // the corner (49,44) lies higher, so the region starts on row 48 (158 x 158); the routes keep
+  // their lengths with the clock's file and the coup de grace beside them
+  const B = buildClockMate({ nb: 9 });
+  assert.equal(B.N, 158);
+  const errs = checkClockMate(B, { routes: true });
+  assert.deepEqual([...errs], []);
+  assert.equal(errs.stops.at(-1), B.J);
+  for (const n of ['notV', 'v']) assert.deepEqual([errs.info[n].island, errs.info[n].clause], [2, 3], n);
 });

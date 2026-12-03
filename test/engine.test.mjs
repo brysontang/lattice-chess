@@ -16,6 +16,7 @@ import { check as checkController, checkController as checkMergedController, che
   from '../scripts/gadgets/controller.mjs';
 import { check as checkClockBoard } from '../scripts/gadgets/clock.mjs';
 import { clockRouteBoard, checkClockRoutes, controllerWindow } from '../scripts/gadgets/clockroute.mjs';
+import { buildClockMate, checkClockMate } from '../scripts/gadgets/clockmate.mjs';
 import { reach, blocking, cOnEntry, chaseEntry } from '../scripts/gadgets/backlash.mjs';
 import { attackWins, checkTermRace, cases as termRaceCases } from '../scripts/gadgets/termrace.mjs';
 import { check as checkSegments } from '../scripts/gadgets/segment.mjs';
@@ -428,6 +429,26 @@ test('PSPACE plan: both clocks run from E past a delay line of any length to a c
     assert.deepEqual(res.b.answerable.map(down), ['12,7', '13,9', '15,9', '16,11', '17,12', '18,13', '19,14', '21,16', '28,20', '28,21', '28,22', '30,23', '30,21', '30,22', '34,28', '36,30', '41,36', '42,37']);
     assert.deepEqual(res.w.answerable.map(down), ['14,7', '13,5', '15,5', '28,-7', '28,-6', '28,-5', '30,-8', '30,-7', '30,-6', '34,-13', '36,-15', '41,-21', '42,-22']);
   }
+});
+
+test('PSPACE plan: Black\'s clock runs from E through its delay line and up its file across the region to mate', () => {
+  // clockmate.mjs: the controller with both clock legs, Black's route (4 delay pieces) to its corner
+  // (43,38) and up the file x = 43, the region with both literal routes on top (the staircase
+  // layout), and the coup de grace's diagonal above it with White's king at its top end. The clock's
+  // file crosses both literal diagonals strictly and the coup de grace's at its junction; the other
+  // files cross the coup de grace's strictly (docs/PSPACE-PLAN.md, "Clocks")
+  const B = buildClockMate({ nb: 4 });
+  assert.equal(B.N, 146);
+  const errs = checkClockMate(B);
+  assert.deepEqual([...errs], []);
+  assert.equal(errs.positions, 16);
+  // the clock's stops in the region: two below each diagonal, and the junction
+  assert.deepEqual(errs.stops, ['43,92', '43,94', '43,113', '43,115', '43,134', '43,136', '43,138', '43,139']);
+  assert.deepEqual([B.Z, B.J, B.K], ['43,38', '43,139', '47,143']);
+  assert.deepEqual(B.strict, ['43,118', '43,97']);
+  assert.deepEqual(B.cdgStrict, ['7,103', '13,109', '19,115', '25,121', '31,127', '37,133']);
+  // answerable: the controller's, the line's ends and the two before the corner
+  assert.deepEqual(errs.answerable, ['12,7', '13,9', '15,9', '16,11', '17,12', '18,13', '19,14', '21,16', '28,20', '28,21', '28,22', '30,23', '30,24', '30,21', '30,22', '32,26', '41,36', '42,37']);
 });
 
 test('PSPACE plan: blocking — a queen on its exit shuts the other in, and one that stepped out first keeps it off', () => {
