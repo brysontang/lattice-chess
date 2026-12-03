@@ -15,6 +15,7 @@ import { check as checkWalk } from '../scripts/gadgets/walk.mjs';
 import { check as checkController, checkController as checkMergedController, checkControllerGlobal, checkControllerParted, checkControllerCFile, checkControllerV, CONTROLLER_CFILE_ROWS, CONTROLLER_CFILE_LEG, CONTROLLER_PARTED_LAYOUT, CONTROLLER_ROWS, mirror, legal }
   from '../scripts/gadgets/controller.mjs';
 import { reach, blocking } from '../scripts/gadgets/backlash.mjs';
+import { attackWins, checkTermRace, cases as termRaceCases } from '../scripts/gadgets/termrace.mjs';
 import { check as checkSegments } from '../scripts/gadgets/segment.mjs';
 import { check as checkCrossings, checkCrossing, buildBoundary, switchDistances, CROSSINGS, buildGrid, checkGrid, checkCorridors } from '../scripts/gadgets/crossing.mjs';
 import { ALTAR, checkAltar } from '../scripts/gadgets/altar.mjs';
@@ -402,6 +403,17 @@ test('PSPACE plan: blocking — a queen on its exit shuts the other in, and one 
   for (const [k, v] of Object.entries(kept)) assert.deepEqual(v.filter(s => route.has(s)), [], k);
   assert.deepEqual(kept['Q on eT'].sort(), ['11,10', '11,9', '13,7', '13,8']);
   assert.deepEqual(kept['C on p0'].sort(), ['12,8', '12,9', '13,8']);
+});
+
+test('PSPACE plan: the race of one attack — true terms win, false and three-set terms lose, set-state queens go first', () => {
+  // termrace.mjs: blocking, clocks, flips and the detour, searched exhaustively (docs/PSPACE-PLAN.md, "Blocking")
+  assert.deepEqual([...checkTermRace([2, 3, 4])], []);
+  const byName = Object.fromEntries(termRaceCases().map(([n, lits]) => [n, lits]));
+  // with two set-state literals, opening with the unset one loses; either set one wins
+  const lits = byName['W-LOSE z ∧ ¬a0 ∧ d0'];
+  assert.deepEqual([0, 1, 2].map(i => attackWins({ t: 3, lits, first: `launch ${i}` }).win), [true, false, true]);
+  // the margin is one move: a clock one move shorter beats the true term
+  assert.equal(attackWins({ t: 3, lits, clock: 3 * 3 + 2 }).win, false);
 });
 
 test('PSPACE plan: with the region on top, both channels come up their files to their islands in 2 moves', () => {

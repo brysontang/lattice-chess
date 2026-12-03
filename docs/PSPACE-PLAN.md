@@ -426,7 +426,14 @@ So the board holds seven controllers: White's for a₀, b₀ and z, Black's for 
 
      [`G3Copy.lean`](../lean/LatticeChess/G3Copy.lean) proves that the rewrite keeps the QBF's value (`qbf_copy`) and leaves at most one literal of Black's variables in each clause (`copyCNF_oneY`). With the previous change, every QBF has a G₃ encoding with exactly its value, in the set-only game too, whose every term needs at most two set variables (`encodeCopy_correct`, `encodeCopy_set_le_two`). The game takes 2n rounds instead of n.
 
-   The tiny instance needs only the first two, since each of its clauses has one literal of y₀. Its clause terms become z ∧ ¬a₀ ∧ d₀ and z ∧ ¬a₀ ∧ c₀. Redesigning the controller instead would mean moving C's exit away from p0, which the pawn's geometry puts next to eT. The races, with the detour, the gates and this rule, still need checking. One way is an abstract model of controllers, queens and clocks, small enough to search exhaustively.
+   The tiny instance needs only the first two, since each of its clauses has one literal of y₀. Its clause terms become z ∧ ¬a₀ ∧ d₀ and z ∧ ¬a₀ ∧ c₀. Redesigning the controller instead would mean moving C's exit away from p0, which the pawn's geometry puts next to eT. The races with the detour and this rule are checked in an abstract model, [`termrace.mjs`](../scripts/gadgets/termrace.mjs), searched exhaustively. One attacking term races the defender's clock:
+   - each literal's queen needs t moves to its island, or t + 1 if its literal is false when it leaves (the detour, which `checkEntry` measures);
+   - a queen of the attacker's own variable cannot leave while that variable is unset;
+   - a set controller can be blocked, which releases the shut-in queen onto E;
+   - either side may push its own unset pawns;
+   - both clocks take kt + 3 moves, and the attacker moves first.
+
+   On every term of the tiny instance (`npm test`, for t = 2, 3 and 4), the attacker wins when the term is true and loses when it is false, both by exactly one move. With three set-state literals, the old clause terms and the set constant lose to blocking. With two, the attacker must open with a set-state queen. Opening with the unset one loses. The gates are a matter of the board's geometry, so the model leaves them out.
 4. **Clocks.** From each clock square E a channel to the enemy king: White's down through White's region, Black's up through Black's, each with a delay line. Crossing the region as one more file does not work: z3 finds that a file can neither join the coup-de-grace channel nor turn into a diagonal that could.
    - A file cannot turn into a diagonal in a hostile wall either (`turn.py --first 0,1 --then 1,1`: unsat).
    - A file cannot meet the coup-de-grace channel, a diagonal in solid White's wall: `mate.py --exit 0,1` is unsat for junctions 3 to 6 squares from J. With a short exit z3 cannot even freeze the walls, since the bishop under the channel square next to the junction sees the file (as in "a file cannot cross a diagonal in solid White's wall").
