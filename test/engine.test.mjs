@@ -14,7 +14,7 @@ import { checkSize as checkSnakeSize, checkSearch as checkSnakeSearch, startRows
 import { check as checkWalk } from '../scripts/gadgets/walk.mjs';
 import { check as checkController, checkController as checkMergedController, checkControllerGlobal, checkControllerParted, checkControllerCFile, checkControllerV, checkConstant, CONSTANT_ROWS, CONTROLLER_CFILE_ROWS, CONTROLLER_CFILE_LEG, CONTROLLER_PARTED_LAYOUT, CONTROLLER_ROWS, mirror, legal }
   from '../scripts/gadgets/controller.mjs';
-import { reach, blocking, cOnEntry } from '../scripts/gadgets/backlash.mjs';
+import { reach, blocking, cOnEntry, chaseEntry } from '../scripts/gadgets/backlash.mjs';
 import { attackWins, checkTermRace, cases as termRaceCases } from '../scripts/gadgets/termrace.mjs';
 import { check as checkSegments } from '../scripts/gadgets/segment.mjs';
 import { check as checkCrossings, checkCrossing, buildBoundary, switchDistances, CROSSINGS, buildGrid, checkGrid, checkCorridors } from '../scripts/gadgets/crossing.mjs';
@@ -473,6 +473,21 @@ test('PSPACE plan: the staircase layout — the not-v file ends at a gated islan
     assert.equal(v.isl.notV.clause, null);
     assert.deepEqual(v.safeCaptures, []);
   }
+});
+
+test('PSPACE plan: the races — the other queen of a controller never catches a queen on its route', () => {
+  // backlash.mjs, chaseEntry on the staircase layouts: Q by eF (White may push the flip pawn at any
+  // time), Q by eT and C by p0 (each waiting on its exit first), and the constant's Q by eF
+  const runs = [[V_ENTRY, { cFile: CONTROLLER_CFILE_LEG }, ['notV', 'v', 'C']], [CONSTANT_ENTRY, {}, ['notV']]];
+  for (const [ctrl, opts, names] of runs) {
+    const r = chaseEntry(buildEntry(ctrl, { stair: true }), opts);
+    assert.deepEqual(Object.keys(r), names);
+    for (const n of names) assert.deepEqual([...r[n]], [], n);
+  }
+  // without the staircase and its gates, C follows Q up her file into the region and sees where
+  // she waits on the clause file
+  const open = chaseEntry(buildEntry(V_ENTRY));
+  assert.ok(open.notV.some(e => e.includes('sees')));
 });
 
 test('PSPACE plan: a crossing region of files and diagonals, with islands as local patches', () => {
