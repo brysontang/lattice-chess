@@ -12,7 +12,7 @@ import { check as checkSwitch } from '../scripts/gadgets/switch.mjs';
 import { checkSize as checkSnakeSize, checkSearch as checkSnakeSearch, startRows as snakeStartRows }
   from '../scripts/gadgets/snake.mjs';
 import { check as checkWalk } from '../scripts/gadgets/walk.mjs';
-import { check as checkController, checkController as checkMergedController, checkControllerGlobal, checkControllerParted, checkControllerCFile, CONTROLLER_CFILE_ROWS, CONTROLLER_CFILE_LEG, CONTROLLER_PARTED_LAYOUT, CONTROLLER_ROWS, mirror, legal }
+import { check as checkController, checkController as checkMergedController, checkControllerGlobal, checkControllerParted, checkControllerCFile, checkControllerV, CONTROLLER_CFILE_ROWS, CONTROLLER_CFILE_LEG, CONTROLLER_PARTED_LAYOUT, CONTROLLER_ROWS, mirror, legal }
   from '../scripts/gadgets/controller.mjs';
 import { reach } from '../scripts/gadgets/backlash.mjs';
 import { check as checkSegments } from '../scripts/gadgets/segment.mjs';
@@ -22,7 +22,7 @@ import { MATE, MATE2, checkMate } from '../scripts/gadgets/mate.mjs';
 import { check as checkDelays, stretch, checkDelay, DELAY_DOWN } from '../scripts/gadgets/delay.mjs';
 import { compose as composeAttack, checkAttack } from '../scripts/gadgets/attack.mjs';
 import { check as checkFileClause } from '../scripts/gadgets/fileclause.mjs';
-import { buildEntry, checkEntry } from '../scripts/gadgets/entry.mjs';
+import { buildEntry, checkEntry, V_ENTRY } from '../scripts/gadgets/entry.mjs';
 import { readFileSync } from 'node:fs';
 import { FIGURES } from '../scripts/figures.mjs';
 
@@ -378,6 +378,28 @@ test('PSPACE plan: C turns down a file, which a black queen that follows it cann
   const L = CONTROLLER_PARTED_LAYOUT, k = ([x, y]) => `${x},${y}`;
   const r = reach(CONTROLLER_CFILE_ROWS, 'b', k(L.h), { over: { [k(L.c)]: '.', [k(L.p0)]: '.', [k(L.p1)]: 'P' } });
   for (const s of [CONTROLLER_CFILE_LEG.stop, ...CONTROLLER_CFILE_LEG.leg]) assert.ok(!r.has(s), s);
+});
+
+test('PSPACE plan: the v channel turns up a file at a corner, which keeps C out', () => {
+  // controller.mjs, CONTROLLER_V_ROWS: C's file and the v corner on one board. Everything
+  // checkControllerCFile checks, with Q's channels running up both files; the corner a proper stop
+  // for Q, from which it can also slide back into C's channel (as from its first stop); and once Q
+  // has gone, a white queen on the corner is lost and C gets no further up the leg than (16,16)
+  const errs = checkControllerV({ quiet: true });
+  assert.deepEqual([...errs], []);
+  assert.deepEqual(errs.answerable, ['17,17', '18,18', '7,6', '7,5']);
+  assert.deepEqual(errs.back, ['8,8', '9,9', '10,10', '11,11']);
+  assert.deepEqual(errs.reached, ['15,15', '16,16']);
+});
+
+test('PSPACE plan: with the region on top, both channels come up their files to their islands in 2 moves', () => {
+  // entry.mjs, V_ENTRY: the not-v file x = 13 and the v file x = 19 both run up into the region
+  const errs = checkEntry(buildEntry(V_ENTRY));
+  assert.deepEqual([...errs], []);
+  for (const n of ['notV', 'v']) {
+    assert.equal(errs.info[n].island, 2, n);
+    assert.equal(errs.info[n].clause, 3, n);
+  }
 });
 
 test('PSPACE plan: with the crossing region on top, the not-v channel comes up its file to its island in 2 moves', () => {

@@ -5,14 +5,17 @@
  * channel's file runs on up into the region to an island on its own literal diagonal, and the
  * diagonal on to an island on a clause file.
  *
- *   node scripts/gadgets/entry.mjs     # build it and check it with the JS engine
+ *   node scripts/gadgets/entry.mjs [--v] [--show]   # build it and check it with the JS engine
+ *
+ * With --v, the controller with both turns and both routes (V_ENTRY); without, the parted
+ * controller with its not-v route. --show prints the board instead.
  *
  * A route from the controller: the exit, one stop where the channel turns into its file, the
  * island on the literal diagonal, the island on the clause file, then up the clause file. That is
  * 2 moves from the exit to the literal's island and 3 to the clause island, for every channel.
  */
 import { pathToFileURL } from 'node:url';
-import { CONTROLLER_PARTED_ROWS, CONTROLLER_PARTED_LAYOUT, CONTROLLER_PARTED_LEGS, checkMerged, legal, variant } from './controller.mjs';
+import { CONTROLLER_PARTED_ROWS, CONTROLLER_PARTED_LAYOUT, CONTROLLER_PARTED_LEGS, CONTROLLER_V_ROWS, CONTROLLER_V_LEGS, checkMerged, legal, variant } from './controller.mjs';
 import { buildGrid, queenDistance, cleanCapture } from './crossing.mjs';
 
 const key = ([x, y]) => `${x},${y}`;
@@ -45,6 +48,22 @@ export const PARTED_ENTRY = {
 };
 
 /**
+ * The controller with both turns (`CONTROLLER_V_ROWS`, 30 x 30) and both routes: the not-v channel
+ * as above, and the v channel from eT up its diagonal to the corner (19,19) and up the file x = 19.
+ * `opts` are the layout's defaults for `buildEntry`: the region starts above the larger controller.
+ */
+export const V_ENTRY = {
+  rows: CONTROLLER_V_ROWS,
+  L: CONTROLLER_PARTED_LAYOUT,
+  routes: {
+    notV: { state: 'unset', exit: 'eF', stop: '13,14', x: 13 },
+    v: { state: 'set', exit: 'eT', stop: CONTROLLER_V_LEGS.v.corner, x: 19 },
+  },
+  channel: ['12,12', '12,13', '13,13', '13,14', '14,14', '14,15', CONTROLLER_V_LEGS.v.corner, ...CONTROLLER_V_LEGS.notV.leg, ...CONTROLLER_V_LEGS.v.leg],
+  opts: { N: 112, lo: 44, bottom: 32 },
+};
+
+/**
  * The controller in the bottom left corner of an N x N board, Black's wall up to its seam and
  * White's wall above, and the region on top: files every six columns from c0 (each route's file
  * among them) starting at row `bottom`, one literal diagonal per route D apart, the lowest y = x + lo
@@ -52,8 +71,10 @@ export const PARTED_ENTRY = {
  * clause file x = clause meets each diagonal. Each route's file runs on down from the region to
  * its stop. Returns { rows, N, names, isl, cisl, corridors, clash, ctrl }: islands per route, and
  * the squares where the region would have run into the controller (none, for a usable layout).
+ * `ctrl.opts` can give the layout other defaults.
  */
-export function buildEntry(ctrl = PARTED_ENTRY, { N = 96, lo = 40, D = 21, bottom = 24, c0 = 1, clause = 37 } = {}) {
+export function buildEntry(ctrl = PARTED_ENTRY, opts = {}) {
+  const { N = 96, lo = 40, D = 21, bottom = 24, c0 = 1, clause = 37 } = { ...ctrl.opts, ...opts };
   const seam = ctrl.L.p0[1] + 1;
   const names = Object.keys(ctrl.routes);
   const diags = names.map((_, k) => lo + D * (names.length - 1 - k));
@@ -150,8 +171,8 @@ export function checkEntry(E = buildEntry()) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const E = buildEntry();
-  if (process.argv[2] === '--show') console.log(E.rows.join('\n'));
+  const E = buildEntry(process.argv.includes('--v') ? V_ENTRY : PARTED_ENTRY);
+  if (process.argv.includes('--show')) console.log(E.rows.join('\n'));
   else {
     const errs = checkEntry(E);
     for (const [n, i] of Object.entries(errs.info)) console.log(`${n}: stops ${i.stops.join(' ')}; answerable ${i.answerable.join(' ') || 'none'}; ${i.island} moves to its island, ${i.clause} to its clause island`);

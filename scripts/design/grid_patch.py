@@ -1,6 +1,6 @@
 """Search a local patch of walls around one crossing of a corridor grid (z3; docs/PSPACE-PLAN.md,
 "Crossings").
-    python3 scripts/design/grid_patch.py region.json X kind [margin] [--answerable] [--gate] [--core]
+    python3 scripts/design/grid_patch.py region.json X kind [margin] [--answerable] [--gate] [--start] [--core]
 region.json: {"rows": [...], "files": [...], "diags": [...]} (rows top first). X is "x,y"; kind is
 island or through, or none for a patch with no crossing at X (such as where a diagonal leaves the
 region). Free squares: the window of `margin` around X (no knights: big boards have
@@ -8,7 +8,8 @@ adaptive knights). Requirements near X: every corridor square lost or a stop (ex
 White frozen); X a stop (island) or lost (through); with the corridors empty nobody moves (checked
 in the window and a band around it; the rest of the region is fixed and engine-checked).
 With --gate, X also keeps out a white queen coming up the file below it: a white queen on X is
-lost, and one on the file leaves it only where it is lost.
+lost, and one on the file leaves it only where it is lost. With --start, X's diagonal starts at X:
+the window's squares of it below and to the left of X become wall.
 """
 import json, os, sys
 sys.path.insert(0, os.path.dirname(__file__))
@@ -24,6 +25,11 @@ M = int(sys.argv[4]) if len(sys.argv) > 4 and not sys.argv[4].startswith('--') e
 ANS = '--answerable' in sys.argv
 bg = {(x, y): rows[N - 1 - y][x] for y in range(N) for x in range(N)}
 corr = {s for s, c in bg.items() if c == '.' and (s[0] in files or (s[1] - s[0]) in diags)}
+if '--start' in sys.argv:
+    # (--start) X's diagonal starts at X: its squares below and to the left of X, as far as the
+    # window reaches, are wall for z3 to fill
+    for k in range(1, M + 1):
+        corr.discard((X[0] - k, X[1] - k))
 free = [(x, y) for x in range(max(1, X[0] - M), min(N - 2, X[0] + M) + 1)
         for y in range(max(2, X[1] - M), min(N - 3, X[1] + M) + 1) if (x, y) not in corr]
 Gd = Gadget(N, bg, free, alpha='.PpBbRr')
@@ -82,7 +88,8 @@ if sol is None:
         for x in sorted(str(x) for x in S.unsat_core()): print('  ' + x)
 else:
     out = Gd.show(sol)
-    json.dump({'rows': out, 'files': files, 'diags': diags}, open(sys.argv[1].replace('.json', f'_{KIND}_{X[0]}_{X[1]}.json'), 'w'))
+    tag = ''.join(f'_{o[2:]}' for o in ('--gate', '--start') if o in sys.argv)
+    json.dump({'rows': out, 'files': files, 'diags': diags}, open(sys.argv[1].replace('.json', f'_{KIND}_{X[0]}_{X[1]}{tag}_m{M}.json'), 'w'))
     for y in range(min(N - 1, X[1] + M + 1), max(-1, X[1] - M - 2), -1):
         print(f'{y:2d} ' + out[N - 1 - y][max(0, X[0] - M - 1):X[0] + M + 2])
     m = S.model()

@@ -424,23 +424,28 @@ export const CONTROLLER_PARTED_LEGS = {
 };
 
 /**
- * Engine check of CONTROLLER_PARTED_ROWS: every scenario of the merged controller, a first stop
- * for every channel and clock (`runStops`), the two first stops above among them, and a black
- * queen lost at once (to a capture Black cannot answer) on every square of the two legs, in its
- * channel's state, with C at home or on the clock square.
+ * Engine check of CONTROLLER_PARTED_ROWS (or `rows`, with its `legs`): every scenario of the
+ * merged controller, a first stop for every channel and clock (`runStops`), the two first stops
+ * of `legs` among them, and a black queen lost at once on every square of the two legs, in its
+ * channel's state, with C at home or on the clock square. Where Black can take back, the square is
+ * listed in `answerable` (the queen is lost all the same).
  */
-export function checkControllerParted({ quiet = false, rows = CONTROLLER_PARTED_ROWS } = {}) {
+export function checkControllerParted({ quiet = false, rows = CONTROLLER_PARTED_ROWS, legs = CONTROLLER_PARTED_LEGS } = {}) {
   const L = CONTROLLER_PARTED_LAYOUT;
   const r = checkMerged(rows, L, { relaxed: true, captures: true, clean: false, channels: false });
+  r.answerable = [];
   const stops = runStops(rows, L);
   for (const [k, v] of Object.entries(stops)) if (!v.length) r.push(`no first stop for ${k}`);
-  for (const [name, { stop }] of Object.entries(CONTROLLER_PARTED_LEGS)) if (!stops[name].includes(stop)) r.push(`${stop} is not a first stop of ${name}`);
+  for (const [name, { stop }] of Object.entries(legs)) if (!stops[name].includes(stop)) r.push(`${stop} is not a first stop of ${name}`);
   const SET = { [key(L.p0)]: '.', [key(L.p1)]: 'P' };
-  for (const [name, { leg }] of Object.entries(CONTROLLER_PARTED_LEGS)) {
+  for (const [name, { leg }] of Object.entries(legs)) {
     for (const s of leg) {
       for (const cE of [false, true]) {
         const over = { ...(name === 'v' ? SET : {}), [key(L.h)]: '.', [s]: 'q', ...(cE ? { [key(L.c)]: '.', [key(L.E)]: 'Q' } : {}) };
-        if (!cleanCapture(variant(rows, over), 'w', s)) r.push(`${name} leg: a queen on ${s} is not lost${cE ? ' with C on E' : ''}`);
+        const b = variant(rows, over);
+        if (cleanCapture(b, 'w', s)) continue;
+        if (legal(b, 'w').map(parseMove).some(m => m.cap && m.to === s)) { if (!r.answerable.includes(s)) r.answerable.push(s); }
+        else r.push(`${name} leg: a queen on ${s} is not lost${cE ? ' with C on E' : ''}`);
       }
     }
   }
@@ -491,17 +496,16 @@ export const CONTROLLER_CFILE_ROWS = [
 export const CONTROLLER_CFILE_LEG = { stop: '7,7', leg: ['7,6', '7,5', '7,4', '7,3', '7,2'] };
 
 /**
- * Engine check of CONTROLLER_CFILE_ROWS: everything `checkControllerParted` checks, and once set:
- * the turn is among C's first stops; C is lost at once on every square of its file, with Q at home
- * or on E (where White's pawns can take back, the square is listed in `answerable`); on the turn C
- * is safe, Black can move only Q and White only C, and C only down its file, back up its diagonal
- * or where it is lost; and once C has gone, a black queen on the turn is lost at once and the
- * diagonal ends there.
+ * Engine check of CONTROLLER_CFILE_ROWS (or `rows`, with Q's `legs`): everything
+ * `checkControllerParted` checks, and once set: the turn is among C's first stops; C is lost at
+ * once on every square of its file, with Q at home or on E (where Black's capture can be answered,
+ * the square is listed in `answerable`, with Q's); on the turn C is safe, Black can move only Q
+ * and White only C, and C only down its file, back up its diagonal or where it is lost; and once C
+ * has gone, a black queen on the turn is lost at once and the diagonal ends there.
  */
-export function checkControllerCFile({ quiet = false } = {}) {
-  const rows = CONTROLLER_CFILE_ROWS, L = CONTROLLER_PARTED_LAYOUT, { stop, leg } = CONTROLLER_CFILE_LEG;
-  const r = checkControllerParted({ quiet: true, rows });
-  r.answerable = [];
+export function checkControllerCFile({ quiet = false, rows = CONTROLLER_CFILE_ROWS, legs = CONTROLLER_PARTED_LEGS } = {}) {
+  const L = CONTROLLER_PARTED_LAYOUT, { stop, leg } = CONTROLLER_CFILE_LEG;
+  const r = checkControllerParted({ quiet: true, rows, legs });
   if (!runStops(rows, L).C.includes(stop)) r.push(`${stop} is not a first stop of C`);
   const SET = { [key(L.p0)]: '.', [key(L.p1)]: 'P' };
   const cAt = (s, qE) => variant(rows, { ...SET, [key(L.c)]: '.', [s]: 'Q', ...(qE ? { [key(L.h)]: '.', [key(L.E)]: 'q' } : {}) });
@@ -536,11 +540,120 @@ export function checkControllerCFile({ quiet = false } = {}) {
   return r;
 }
 
+/**
+ * The controller with both turns (docs/PSPACE-PLAN.md, "A tiny instance", join 3): C's file
+ * (`CONTROLLER_CFILE_ROWS`) and the v channel's corner. The v channel runs up its diagonal from
+ * eT to a corner stop on (19,19), five squares past its first stop, and turns there up the file
+ * x = 19, which runs on to the top of the board; the not-v file x = 13 does too. Both are files of
+ * a region whose files lie six apart, and a queen reaches either file's top from its exit in 2
+ * moves. z3 repaired the window 15..24 x 14..26 of the 23 x 23 parted controller moved onto
+ * 30 x 30 in 47 minutes (`merged_controller.py 1,-3 0,-1 2,-3 --relaxed --captures --runs 5
+ * --global --partopen "2,3:0,1;3,3" --vturn 5 --p0 11,11 --base ... --window 15,14,24,26`), and C's
+ * window 3..12 x 2..10 was copied in from `CONTROLLER_CFILE_ROWS`. z3 put white pawns under the
+ * leg, as before, and black pawns above its last two squares and above the corner. White's pawns
+ * take a black queen on the leg (Black's pawns take back on (17,17) and (18,18)), and Black's take a
+ * white queen on (17,17), (18,18) and the corner: the corner is a gate that C cannot pass.
+ */
+export const CONTROLLER_V_ROWS = [
+  'KPPPPPPPPPPPPPPPPPPPPPPPPPPPPP',
+  'PPPPPPPPPPPPPPPPPPPPPPPPPPPPPP',
+  'PPPPPPPPPPPPP.PPPPP.PPPPPPPPPP',
+  'PPPPPPPPPPPPP.P.BPP.PRRRRPPPPP',
+  'PPPPPPPPPPPPP.PBPRP.PPPPPPPPPP',
+  'PPPPPPPPPPPPP.PPPPP.PPPPPPPPPP',
+  'PPPPPPPPPPPPP.PPPPP.PPPPPPPPPP',
+  'PPPPPPPPPPPPP.PPPPP.PPPPPPPPPP',
+  'PPPPPPPPPPPPP.P.PPP.PPPPPPPPPP',
+  'PPPPPPPPPPPPP.PBPPp.PPPPPPPPPP',
+  'PPPPPPPPPPPPP.PRPpP.PPPPPPPPPP',
+  'PPPBP.PRPPBPP.PBpP.p.PPPPPPPPP',
+  'PPPRPBpPRBRBP.P.P.pPpPPPPPPPPP',
+  'PPPBP.B.BRRRP.P..pP.P.PPPPPPPP',
+  'PPPBRBPBRRPPP...pPpBPBRPPPPPPP',
+  'PPPPPRPRRRRPP...P.P.PPPPPPPPPP',
+  'PPPRBBRPBRRP..p.PBRBPPPPPPPPPP',
+  'PPPPBRBPPRP..pP.PRRPPPPPPPPPPP',
+  'pppPPPRBPPPP.p.pPPRPpppppppppp',
+  'ppp.PRBPPP.Q.PpPpBP.pppppppppp',
+  'ppp.PPBP..p...P.P.Pppppppppppp',
+  'ppp.PRPP.prpq.PpPp.ppppppppppp',
+  'ppp.PRP.prbpp.pBpPpppppppppppp',
+  'ppp.PRP.prpbppPpP.pppppppppppp',
+  'ppppPRP.prpbrppPpppppppppppppp',
+  'ppprpPP.prbbrpp.ppbppppppppppp',
+  'ppppppp.pppbrppppppppppppppppp',
+  'ppprpbp.ppb.pppppppppppppppppp',
+  'pppppppppppppppppppppppppppppp',
+  'kppppppppppppppppppppppppppppp',
+];
+
+const range = (a, b, f) => Array.from({ length: b - a + 1 }, (_, i) => f(a + i));
+
+/** Q's channels on CONTROLLER_V_ROWS: the not-v file, and the v leg up to the corner and its file. */
+export const CONTROLLER_V_LEGS = {
+  notV: { stop: '13,14', leg: range(15, 27, y => `13,${y}`) },
+  v: { stop: '14,14', corner: '19,19', leg: [...range(15, 18, t => `${t},${t}`), ...range(20, 27, y => `19,${y}`)] },
+};
+
+/**
+ * Engine check of CONTROLLER_V_ROWS: everything `checkControllerCFile` checks, with Q's legs
+ * running up both files; and once set, with C at home or on E: the corner is a proper stop for Q
+ * (safe, Black can move only Q and White only C), from which Q moves only along its channel, back
+ * down the diagonal past eT into C's channel (which its first stop sees as well, listed in `back`),
+ * or where it is lost at once. And the gate: once Q has gone, a white queen on the corner is lost
+ * at once, and C from home reaches neither the corner nor the file above it (`reached`: the v
+ * squares it does reach).
+ */
+export function checkControllerV({ quiet = false } = {}) {
+  const rows = CONTROLLER_V_ROWS, L = CONTROLLER_PARTED_LAYOUT, { corner, leg } = CONTROLLER_V_LEGS.v;
+  const r = checkControllerCFile({ quiet: true, rows, legs: CONTROLLER_V_LEGS });
+  const SET = { [key(L.p0)]: '.', [key(L.p1)]: 'P' };
+  const [ex] = L.eT;
+  const route = new Set([...leg, '13,13', '14,14', key(L.eT)]);
+  // what the first stop sees down the diagonal past eT
+  const firstSees = new Set(legal(variant(rows, { ...SET, [key(L.h)]: '.', '14,14': 'q' }), 'b').map(parseMove).filter(m => m.from === '14,14' && !m.cap).map(m => m.to));
+  r.back = [];
+  for (const cE of [false, true]) {
+    const b = variant(rows, { ...SET, [key(L.h)]: '.', [corner]: 'q', ...(cE ? { [key(L.c)]: '.', [key(L.E)]: 'Q' } : {}) });
+    const cpos = cE ? key(L.E) : key(L.c), tag = cE ? ' (C on E)' : '';
+    const wm = legal(b, 'w').map(parseMove);
+    if (wm.some(m => m.cap && m.to === corner)) r.push(`the corner is not safe${tag}`);
+    for (const m of wm) if (m.from !== cpos) r.push(`Q on the corner${tag}: White ${m.from}-${m.to}`);
+    for (const m of legal(b, 'b').map(parseMove)) {
+      if (m.from !== corner) { r.push(`Q on the corner${tag}: Black ${m.from}-${m.to}`); continue; }
+      if (!m.cap && route.has(m.to)) continue;
+      if (cleanCapture(variant(b, { [corner]: '.', [m.to]: 'q' }), 'w', m.to)) continue;
+      const [mx, my] = sqOf(m.to);
+      if (!m.cap && mx === my && mx < ex && firstSees.has(m.to)) { if (!r.back.includes(m.to)) r.back.push(m.to); continue; }
+      r.push(`Q on the corner${tag}: ${m.cap ? 'its capture on' : 'its move to'} ${m.to} does not lose it`);
+    }
+  }
+  const gone = { ...SET, [key(L.h)]: '.' };
+  if (!legal(variant(rows, { ...gone, [key(L.c)]: '.', [corner]: 'Q' }), 'b').map(parseMove).some(m => m.cap && m.to === corner)) r.push('once Q has gone, a white queen on the corner is not lost');
+  // C walks from home, stopping only where Black cannot take it at once
+  const base = variant(rows, { ...gone, [key(L.c)]: '.' });
+  const seen = new Set([key(L.c)]), queue = [key(L.c)];
+  while (queue.length) {
+    const s0 = queue.shift();
+    for (const m of legal(variant(base, { [s0]: 'Q' }), 'w').map(parseMove)) {
+      if (m.from !== s0 || m.cap || seen.has(m.to)) continue;
+      if (legal(variant(base, { [m.to]: 'Q' }), 'b').map(parseMove).some(x => x.cap && x.to === m.to)) continue;
+      seen.add(m.to);
+      queue.push(m.to);
+    }
+  }
+  r.reached = [...leg.filter(s => seen.has(s))];
+  for (const s of [corner, ...leg.filter(s => sqOf(s)[0] === sqOf(corner)[0])]) if (seen.has(s)) r.push(`C reaches ${s}`);
+  if (!quiet) console.log(r.length ? r.join('\n') : `controller with both turns: every scenario holds; the corner ${corner} is a stop for Q and a gate for C, which gets no further than ${r.reached.join(' ')}`);
+  return r;
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const ok = check();
   const r = checkController();
   const g = checkControllerGlobal();
   const pr = checkControllerParted();
   const cf = checkControllerCFile();
-  if (!ok || r.length || g.length || pr.length || cf.length) process.exitCode = 1;
+  const cv = checkControllerV();
+  if (!ok || r.length || g.length || pr.length || cf.length || cv.length) process.exitCode = 1;
 }
