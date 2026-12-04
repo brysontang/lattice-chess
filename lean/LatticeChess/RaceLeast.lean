@@ -294,24 +294,21 @@ theorem fromHome_launch {S : State} {s : Side} {free : Nat → Bool} {i : Nat} {
   rcases hx with ⟨ho, hf, rfl, rfl, rfl⟩ | ⟨ho, hf, rfl, rfl, rfl⟩ | ⟨ho, hf, rfl, rfl, rfl⟩ |
     ⟨ho, hf, rfl, rfl, rfl⟩ | ⟨ho, hf, rfl, rfl, rfl⟩ | ⟨ho, hf, rfl, rfl, rfl⟩ <;> simp_all
 
-/-- **Each move of the side to move lowers its count by at most one**, unless it stops a queen on
-    an exit the other side's pawn guards. It needs three facts about the position: the terms name
-    each controller at most once, no queen's route is longer than the detour, and none of the other
-    side's queens left by eT before its pawn was set. -/
-theorem needs_step {S S' : State} {k : Kind} (hm : sp.Mv S (k, S'))
+/-- **Each move of the side to move lowers each of its terms' counts by at most one**, unless it
+    stops a queen on an exit the other side's pawn guards. It needs three facts about the position:
+    the terms name each controller at most once, no queen's route is longer than the detour, and
+    none of the other side's queens left by eT before its pawn was set. -/
+theorem termCost_step {S S' : State} {k : Kind} (hm : sp.Mv S (k, S'))
     (hnd : ∀ j, ((sp.termAt S.turn j).map Prod.fst).Nodup)
     (hroute : ∀ i x g p n j, S.q i S.turn = .route x g p n j → n ≤ sp.t + 1)
     (hxT : ∀ i x g p n j, S.q i S.turn.opp = .route x g p n j → x = .T → 1 ≤ S.f i)
     (hstop : ∀ i x g, k = .launch i x g → ¬ sp.Guarded S.turn i (S.f i) x g)
-    {free : Nat → Bool} {m : Nat} (h : sp.NeedsGE S S.turn free (m + 1)) :
-    sp.NeedsGE S' S.turn free m := by
+    {free : Nat → Bool} (j : Nat) :
+    Drop1 (sp.termCost S' S.turn free j) (sp.termCost S S.turn free j) := by
   cases hm with
   | tick r hR hr =>
-    refine sp.needs_of_drop ?_ (fun j => ?_) h
-    · simp [clockLeast, hR]; omega
-    · rw [sp.termCost_congr j (fun _ => rfl) (fun _ => rfl) rfl]; exact (drop0_refl _).drop1
+    rw [sp.termCost_congr j (fun _ => rfl) (fun _ => rfl) rfl]; exact (drop0_refl _).drop1
   | altar htl hc =>
-    refine sp.needs_of_drop (by simp [clockLeast]) (fun j => ?_) h
     have hcs : costSum (sp.litCost (S.next.setTl S.turn (S.tl S.turn - 1)) S.turn free j)
         (sp.termAt S.turn j) = costSum (sp.litCost S S.turn free j) (sp.termAt S.turn j) :=
       costSum_congr _ _ _ (fun l _ => sp.litCost_congr rfl rfl)
@@ -321,13 +318,11 @@ theorem needs_step {S S' : State} {k : Kind} (hm : sp.Mv S (k, S'))
     refine ⟨S.tl S.turn + a, ⟨a, ha, rfl⟩, ?_⟩
     simp at hy; omega
   | on i x g' p n jj hi hq hp =>
-    refine sp.needs_of_drop (by simp [clockLeast]) (fun j => ?_) h
     refine sp.termCost_drop1 i j (hnd j) rfl (fun v hv => by simp [hv]) (fun _ _ => rfl) (fun g => ?_)
     simp only [litCost, State.setQ_q, and_self, ite_true, State.next_q]
     rw [sp.fromHome_congr (S := S) rfl, hq]
     exact qCost_on hp
   | arrive i x g' p n jj jj' hi hq hp hp' hl hw hne =>
-    refine sp.needs_of_drop (by simp [clockLeast]) (fun j => ?_) h
     refine sp.termCost_drop1 i j (hnd j) rfl (fun v hv => by simp [hv]) (fun _ _ => rfl) (fun g => ?_)
     simp only [litCost, State.setQ_q, and_self, ite_true, State.next_q]
     rw [sp.fromHome_congr (S := S) rfl, hq]
@@ -343,52 +338,45 @@ theorem needs_step {S S' : State} {k : Kind} (hm : sp.Mv S (k, S'))
         cases x <;> simp_all
       · cases he
     simp only [hf0, ite_false]
-    refine sp.needs_of_drop (by simp [clockLeast]) (fun j => ?_) h
     exact Drop1.of_eq (sp.termCost_congr j (fun v => by simp) (fun _ => rfl) rfl)
   | qxE i hi he hR hq =>
-    have key : ∀ j (S'' : State), (∀ v, S''.q v S.turn = if v = i then .onE else S.q v S.turn) →
+    have key : ∀ (S'' : State), (∀ v, S''.q v S.turn = if v = i then .onE else S.q v S.turn) →
         (∀ v, S''.f v = S.f v) → S''.tl S.turn = S.tl S.turn →
         Drop1 (sp.termCost S'' S.turn free j) (sp.termCost S S.turn free j) := by
-      intro j S'' hq'' hf'' htl''
+      intro S'' hq'' hf'' htl''
       apply Drop0.drop1
       apply sp.termCost_drop0 i j (by rw [htl'']; exact Nat.le_refl _)
         (fun v hv => by rw [hq'']; simp [hv]) (fun v _ => hf'' v)
       intro g
       have : sp.litCost S'' S.turn free j (i, g) = none := by simp [litCost, hq'', qCost]
       rw [this]; exact drop0_none _
-    refine sp.needs_of_drop ?_ (fun j => ?_) h
-    · split <;> simp_all [clockLeast] <;> omega
-    · split
-      · apply key j
-        · intro v; by_cases hv : v = i <;> simp [hv]
-        · intro v; rfl
-        · rfl
-      · apply key j
-        · intro v; by_cases hv : v = i <;> simp [hv]
-        · intro v; rfl
-        · rfl
+    split
+    · apply key
+      · intro v; by_cases hv : v = i <;> simp [hv]
+      · intro v; rfl
+      · rfl
+    · apply key
+      · intro v; by_cases hv : v = i <;> simp [hv]
+      · intro v; rfl
+      · rfl
   | clock i hi hq hR hc he =>
-    refine sp.needs_of_drop ?_ (fun j => ?_) h
-    · simp [clockLeast, hR]; omega
-    · apply Drop0.drop1
-      refine sp.termCost_drop0 i j ?_ ?_ ?_ ?_
-      · simp
-      · intro v hv; simp [hv]
-      · intro v _; rfl
-      · intro g
-        have : sp.litCost ((S.next.setQ i S.turn .onE).setR S.turn (some (sp.L - 1))) S.turn free j
-            (i, g) = none := by simp [litCost, qCost]
-        rw [this]; exact drop0_none _
+    apply Drop0.drop1
+    refine sp.termCost_drop0 i j ?_ ?_ ?_ ?_
+    · simp
+    · intro v hv; simp [hv]
+    · intro v _; rfl
+    · intro g
+      have : sp.litCost ((S.next.setQ i S.turn .onE).setR S.turn (some (sp.L - 1))) S.turn free j
+          (i, g) = none := by simp [litCost, qCost]
+      rw [this]; exact drop0_none _
   | launch i x g' need hi hq hs hx hw =>
     have hg := hstop i x g' rfl
-    refine sp.needs_of_drop (by simp [clockLeast]) (fun j => ?_) h
     refine sp.termCost_drop1 i j (hnd j) rfl (fun v hv => by simp [hv]) (fun _ _ => rfl) (fun g => ?_)
     simp only [litCost, State.setQ_q, and_self, ite_true, State.next_q]
     rw [sp.fromHome_congr (S := S) rfl, hq]
     apply qCost_launch
     intro hgg; subst hgg; exact sp.fromHome_launch hx hg
   | set i hi ho hp hf =>
-    refine sp.needs_of_drop (by simp [clockLeast]) (fun j => ?_) h
     refine sp.termCost_drop1 i j (hnd j) rfl (fun _ _ => rfl) (fun v hv => by simp [hv]) (fun g => ?_)
     simp only [litCost]
     apply qCost_mono
@@ -404,7 +392,6 @@ theorem needs_step {S S' : State} {k : Kind} (hm : sp.Mv S (k, S'))
     · simp only [ite_true, Option.some.injEq] at hy; subst hy
       exact ⟨if free i then sp.t else sp.t + 1, by simp, by split <;> omega⟩
   | back i x g' p n jj hi hq hp hl =>
-    refine sp.needs_of_drop (by simp [clockLeast]) (fun j => ?_) h
     refine sp.termCost_drop1 i j (hnd j) rfl (fun v hv => by simp [hv]) (fun _ _ => rfl) (fun g => ?_)
     simp only [litCost, State.setQ_q, and_self, ite_true, State.next_q]
     rw [sp.fromHome_congr (S := S) rfl, hq]
@@ -414,8 +401,28 @@ theorem needs_step {S S' : State} {k : Kind} (hm : sp.Mv S (k, S'))
     have := hroute i x g' p n jj hq
     omega
   | wait hl ho =>
-    refine sp.needs_of_drop (by simp [clockLeast]) (fun j => ?_) h
     rw [sp.termCost_congr j (fun _ => rfl) (fun _ => rfl) rfl]; exact (drop0_refl _).drop1
+
+/-- Its clock's count too drops by at most one a move. -/
+theorem clockLeast_step {S S' : State} {k : Kind} (hm : sp.Mv S (k, S')) :
+    sp.clockLeast S S.turn ≤ sp.clockLeast S' S.turn + 1 := by
+  cases hm with
+  | tick r hR hr => simp [clockLeast, hR]; omega
+  | qxE i hi he hR hq => split <;> simp_all [clockLeast] <;> omega
+  | clock i hi hq hR hc he => simp [clockLeast, hR]; omega
+  | pxQ i hi ho he => split <;> simp [clockLeast]
+  | _ => simp [clockLeast]
+
+/-- **Each move of the side to move lowers its count by at most one**, unless it stops a queen on
+    an exit the other side's pawn guards (`termCost_step`, `clockLeast_step`). -/
+theorem needs_step {S S' : State} {k : Kind} (hm : sp.Mv S (k, S'))
+    (hnd : ∀ j, ((sp.termAt S.turn j).map Prod.fst).Nodup)
+    (hroute : ∀ i x g p n j, S.q i S.turn = .route x g p n j → n ≤ sp.t + 1)
+    (hxT : ∀ i x g p n j, S.q i S.turn.opp = .route x g p n j → x = .T → 1 ≤ S.f i)
+    (hstop : ∀ i x g, k = .launch i x g → ¬ sp.Guarded S.turn i (S.f i) x g)
+    {free : Nat → Bool} {m : Nat} (h : sp.NeedsGE S S.turn free (m + 1)) :
+    sp.NeedsGE S' S.turn free m :=
+  sp.needs_of_drop (sp.clockLeast_step hm) (sp.termCost_step hm hnd hroute hxT hstop) h
 
 theorem NeedsGE.mono {S : State} {s : Side} {free : Nat → Bool} {m m' : Nat}
     (h : sp.NeedsGE S s free m) (hm : m' ≤ m) : sp.NeedsGE S s free m' :=
