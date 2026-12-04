@@ -530,6 +530,7 @@ theorem pick_next {S : State} {j : Nat} {pl : Plan} (hT : S.turn = sp.winner)
           (v, g) ∈ sp.termAt S.turn j ∧ p < n ∧
           ((∃ u ∈ pl.away, sp.owner u ≠ S.turn ∧ sp.exposed S u = true) →
             sp.owner v ≠ S.turn ∧ sp.exposed S v = true) ∧
+          (pl.home = [] ∨ ∃ u ∈ pl.away, sp.owner u ≠ S.turn ∧ sp.exposed S u = true) ∧
           m.2 = S.next.setQ v S.turn (.route x g (p + 1) n (if p + 1 < n then jj else some j)))) := by
   obtain ⟨c, -, hjj, -, -, -⟩ := sp.termPlan_some hpl
   -- the onward move, for a queen of the plan's on her way
@@ -602,8 +603,13 @@ theorem pick_next {S : State} {j : Nat} {pl : Plan} (hT : S.turn = sp.winner)
         | none => rw [List.head?_eq_none_iff] at hEh; exact absurd hEh hEne
         | some w => exact ⟨w, by simp⟩
       obtain ⟨hwa, hwex⟩ := honE w hw
-      obtain ⟨m, hm, hdesc⟩ := hon w hwa hwex
-      refine ⟨m, ?_, Or.inr ⟨w, hwa, hdesc⟩⟩
+      obtain ⟨m, hm, x, g, p, n, jj, hq, hvg, hp, hex, hm2⟩ := hon w hwa hwex
+      obtain ⟨u, hu⟩ : ∃ u, u ∈ E := by
+        cases hE' : E with
+        | nil => exact absurd hE' hEne
+        | cons u us => exact ⟨u, List.mem_cons_self ..⟩
+      refine ⟨m, ?_, Or.inr ⟨w, hwa, x, g, p, n, jj, hq, hvg, hp, hex,
+        Or.inr ⟨u, ((hEmem u).mp hu).1, ((hEmem u).mp hu).2⟩, hm2⟩⟩
       rw [hw]; exact hm
   | none =>
     simp only
@@ -619,8 +625,8 @@ theorem pick_next {S : State} {j : Nat} {pl : Plan} (hT : S.turn = sp.winner)
       · exact Option.isSome_iff_exists.mp h
       · exact absurd h haway
     obtain ⟨hwa, hwex⟩ := honE w hw
-    obtain ⟨m, hm, hdesc⟩ := hon w hwa hwex
-    refine ⟨m, ?_, Or.inr ⟨w, hwa, hdesc⟩⟩
+    obtain ⟨m, hm, x, g, p, n, jj, hq, hvg, hp, hex, hm2⟩ := hon w hwa hwex
+    refine ⟨m, ?_, Or.inr ⟨w, hwa, x, g, p, n, jj, hq, hvg, hp, hex, Or.inl hhome, hm2⟩⟩
     rw [hw]; exact hm
 
 /-! ## How the plan changes -/
