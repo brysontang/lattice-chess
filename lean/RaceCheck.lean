@@ -2,12 +2,13 @@
   Differential test of the race game in Lean (`LatticeChess.Race`) against gamerace.mjs.
 
   Reads what `scripts/gadgets/export-racecheck.mjs` writes (on stdin, or from a file argument):
-  a `spec` line for each instance, then `pos` lines, each a position with every move of the side
+  a `spec` line for each instance (after a `qbf` line for one built from a QBF, whose spec Lean
+  rebuilds with `specOf` and compares), then `pos` lines, each a position with every move of the side
   to move (and the position it leads to) and, with the winner to move, its strategy's move. Lean
   recomputes both with `Spec.moves` and `Spec.sigma` and reports every disagreement. Exit code 0
   iff everything agrees.
 -/
-import LatticeChess.Race
+import LatticeChess.RaceSpec
 
 open LatticeChess.Race
 
@@ -89,6 +90,39 @@ def parseSpec (fields : List String) : Option Spec := do
       terms := fun s => match s with | .W => tw | .B => tb }
   | _ => none
 
+/-- A literal as the script writes it: `x3`, `-y0`. -/
+def parseLit (s : String) : Option LatticeChess.G3.QLit := do
+  let (pos, s) := if s.startsWith "-" then (false, (s.drop 1).toString) else (true, s)
+  let y ← if s.startsWith "y" then some true else if s.startsWith "x" then some false else none
+  let i ← (s.drop 1).toString.toNat?
+  pure ⟨y, i, pos⟩
+
+/-- `qbf n clauses`, the clauses `;`-separated, their literals `,`-separated (`-` for none). -/
+def parseQBF (fields : List String) : Option (Nat × LatticeChess.G3.CNF) := do
+  match fields with
+  | [n, cls] =>
+    let n ← n.toNat?
+    let φ ← if cls = "-" then some [] else (cls.splitOn ";").mapM fun cl => (cl.splitOn ",").mapM parseLit
+    pure (n, φ)
+  | _ => none
+
+/-- Where two specs differ, on the controllers that exist. -/
+def specDiff (a b : Spec) : List String := Id.run do
+  let mut errs : List String := []
+  if a.nc ≠ b.nc then errs := errs ++ [s!"nc: lean {a.nc}, js {b.nc}"]
+  if a.t ≠ b.t || a.c ≠ b.c || a.k ≠ b.k then
+    errs := errs ++ [s!"t c k: lean {a.t} {a.c} {a.k}, js {b.t} {b.c} {b.k}"]
+  if a.winner ≠ b.winner then errs := errs ++ ["winner"]
+  for i in List.range (max a.nc b.nc) do
+    if a.owner i ≠ b.owner i then errs := errs ++ [s!"owner of {i}"]
+    if a.pushable i ≠ b.pushable i then errs := errs ++ [s!"pushable {i}"]
+    for s in [Side.W, Side.B] do
+      if a.clockOK i s ≠ b.clockOK i s then errs := errs ++ [s!"clock of {i} for {sideStr s}"]
+  for s in [Side.W, Side.B] do
+    if a.terms s ≠ b.terms s then
+      errs := errs ++ [s!"terms of {sideStr s}: lean {a.terms s}, js {b.terms s}"]
+  errs
+
 def parseExit (c : Char) : Option Exit :=
   if c = 'P' then some .P else if c = 'F' then some .F else if c = 'T' then some .T else none
 
@@ -154,14 +188,31 @@ def main (args : List String) : IO UInt32 := do
     | [path] => IO.FS.readFile path
     | _ => (← IO.getStdin).readToEnd
   let mut sp? : Option Spec := none
+  let mut qbf? : Option (Nat × LatticeChess.G3.CNF) := none
   let mut checked := 0
+  let mut specs := 0
   let mut failures := 0
   for line in (input.splitOn "\n").filter (· ≠ "") do
-    if line.startsWith "spec " then
+    if line.startsWith "qbf " then
+      qbf? := parseQBF ((line.drop 4).toString.splitOn " ")
+      if qbf?.isNone then
+        IO.println s!"PARSE ERROR (qbf): {line.take 80}"
+        failures := failures + 1
+    else if line.startsWith "spec " then
       sp? := parseSpec ((line.drop 5).toString.splitOn " ")
-      if sp?.isNone then
+      match sp?, qbf? with
+      | none, _ =>
         IO.println s!"PARSE ERROR (spec): {line.take 80}"
         failures := failures + 1
+      | some sp, some (n, φ) =>
+        specs := specs + 1
+        let errs := specDiff (specOf n φ sp.t sp.c sp.winner) sp
+        unless errs.isEmpty do
+          failures := failures + 1
+          IO.println s!"SPEC MISMATCH for the QBF {line.take 60}:"
+          for e in errs.take 10 do IO.println s!"  {e}"
+      | some _, none => pure ()
+      qbf? := none
     else if line.startsWith "pos " then
       match sp?, (line.drop 4).toString.splitOn "\t" with
       | some sp, [st, moves, strat] =>
@@ -180,5 +231,5 @@ def main (args : List String) : IO UInt32 := do
       | _, _ =>
         IO.println s!"PARSE ERROR: {line.take 80}"
         failures := failures + 1
-  IO.println s!"checked {checked} positions: {failures} failure(s)"
+  IO.println s!"checked {checked} positions and {specs} specs: {failures} failure(s)"
   return if failures = 0 then 0 else 1

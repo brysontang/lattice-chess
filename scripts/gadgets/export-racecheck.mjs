@@ -5,6 +5,9 @@
  *
  *   node scripts/gadgets/export-racecheck.mjs [--plays=200 --seed=1] | (cd lean && lake exe racecheck)
  *
+ * For each instance built from a QBF it first writes the QBF, from which Lean rebuilds the spec
+ * (`specOf` in lean/LatticeChess/RaceSpec.lean) and compares it with the script's.
+ *
  * For the tiny instance, every QBF with one variable a side, the two-round and four-literal QBFs,
  * and a few random ones, it plays the winner's strategy against random moves of the other side's
  * from the start to mate, and writes each position on the way once: its moves, each with the
@@ -21,9 +24,9 @@ const rnd = (k) => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return 
 
 const instances = [
   { name: 'tiny', spec: TINY, winner: qbfValue(QBF.tiny) ? 'w' : 'b' },
-  ...smallQBFs().map(({ name, qbf }) => ({ name, spec: specOf(qbf), winner: qbfValue(qbf) ? 'w' : 'b' })),
-  { name: 'two', spec: specOf(QBF.two), winner: qbfValue(QBF.two) ? 'w' : 'b' },
-  { name: 'four', spec: specOf(QBF.four), winner: qbfValue(QBF.four) ? 'w' : 'b', t: 4, c: 5 },
+  ...smallQBFs().map(({ name, qbf }) => ({ name, qbf, spec: specOf(qbf), winner: qbfValue(qbf) ? 'w' : 'b' })),
+  { name: 'two', qbf: QBF.two, spec: specOf(QBF.two), winner: qbfValue(QBF.two) ? 'w' : 'b' },
+  { name: 'four', qbf: QBF.four, spec: specOf(QBF.four), winner: qbfValue(QBF.four) ? 'w' : 'b', t: 4, c: 5 },
 ];
 // a few random QBFs of two rounds, as gamerace.mjs --random draws them
 for (let m = 0; m < 4; m++) {
@@ -35,14 +38,19 @@ for (let m = 0; m < 4; m++) {
     for (const i of xs) cl.push({ y: false, i, pos: !!rnd(2) });
     return cl.length ? cl : [{ y: false, i: rnd(n), pos: !!rnd(2) }];
   });
-  instances.push({ name: `random ${m}`, spec: specOf({ n, phi }), winner: qbfValue({ n, phi }) ? 'w' : 'b', t: 3 });
+  instances.push({ name: `random ${m}`, qbf: { n, phi }, spec: specOf({ n, phi }), winner: qbfValue({ n, phi }) ? 'w' : 'b', t: 3 });
 }
 
+// a QBF as RaceCheck.lean reads it: `qbf n x0,-y1;…`
+const qbfLine = ({ n, phi }) =>
+  `qbf ${n} ${phi.map(cl => cl.map(l => `${l.pos ? '' : '-'}${l.y ? 'y' : 'x'}${l.i}`).join(',')).join(';') || '-'}`;
+
 let total = 0;
-for (const { spec, winner, t = 2, c = 1 } of instances) {
+for (const { qbf, spec, winner, t = 2, c = 1 } of instances) {
   const G = raceGame(spec, { t, c, winner });
   const X = winner === 'w' ? 0 : 1;
   const L = G.lean;
+  if (qbf) console.log(qbfLine(qbf));
   console.log(`spec ${L.spec()}`);
   const seen = new Set();
   const show = (d, N) => `${L.kind(d)}=${L.key(N)}`;
