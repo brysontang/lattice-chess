@@ -417,6 +417,85 @@ theorem needs_step {S S' : State} {k : Kind} (hm : sp.Mv S (k, S'))
     refine sp.needs_of_drop (by simp [clockLeast]) (fun j => ?_) h
     rw [sp.termCost_congr j (fun _ => rfl) (fun _ => rfl) rfl]; exact (drop0_refl _).drop1
 
+theorem NeedsGE.mono {S : State} {s : Side} {free : Nat → Bool} {m m' : Nat}
+    (h : sp.NeedsGE S s free m) (hm : m' ≤ m) : sp.NeedsGE S s free m' :=
+  ⟨Nat.le_trans hm h.1, fun j hj c hc => Nat.le_trans hm (h.2 j hj c hc)⟩
+
+/-- The count looks only at side `s`'s queens, the pawns, its altar and its clock. -/
+theorem needs_congr {S S2 : State} {s : Side} {free : Nat → Bool} {m : Nat}
+    (hq : ∀ v, S2.q v s = S.q v s) (hf : ∀ v, S2.f v = S.f v) (htl : S2.tl s = S.tl s)
+    (hR : S2.R s = S.R s) (h : sp.NeedsGE S s free m) : sp.NeedsGE S2 s free m :=
+  sp.needs_of_drop0 (by simp [clockLeast, hR])
+    (fun j => by rw [sp.termCost_congr j hq hf htl]; exact drop0_refl _) h
+
+/-- Taking a queen of side `s`'s never lowers its count. -/
+theorem needs_kill {S S2 : State} {s : Side} {free : Nat → Bool} {m : Nat} (i : Nat)
+    (hq : ∀ v, v ≠ i → S2.q v s = S.q v s) (hqi : S2.q i s = .dead)
+    (hf : ∀ v, v ≠ i → S2.f v = S.f v) (htl : S2.tl s = S.tl s) (hR : S2.R s = S.R s)
+    (h : sp.NeedsGE S s free m) : sp.NeedsGE S2 s free m := by
+  refine sp.needs_of_drop0 (by simp [clockLeast, hR]) (fun j => ?_) h
+  refine sp.termCost_drop0 i j (by rw [htl]; exact Nat.le_refl _) hq hf (fun g => ?_)
+  have : sp.litCost S2 s free j (i, g) = none := by simp [litCost, hqi, qCost]
+  rw [this]; exact drop0_none _
+
+theorem costSum_zero (c : Nat × Bool → Option Nat) :
+    ∀ ls : List (Nat × Bool), (∀ l ∈ ls, c l = some 0) → costSum c ls = some 0
+  | [], _ => rfl
+  | l :: ls, h => by
+    simp only [costSum, h l (List.mem_cons_self ..),
+      costSum_zero c ls (fun l' hl' => h l' (List.mem_cons_of_mem _ hl'))]
+
+/-- A complete term costs only what is left of the altar. -/
+theorem complete_cost {S : State} {s : Side} {free : Nat → Bool} (hc : sp.complete S s = true) :
+    ∃ j, j < (sp.terms s).length ∧ sp.termCost S s free j = some (S.tl s) := by
+  unfold complete at hc
+  simp only [List.any_eq_true, termIdx, List.mem_range, List.all_eq_true] at hc
+  obtain ⟨j, hj, hall⟩ := hc
+  refine ⟨j, hj, ?_⟩
+  have : costSum (sp.litCost S s free j) (sp.termAt s j) = some 0 := by
+    apply costSum_zero
+    intro ⟨v, g⟩ hl
+    have h := hall (v, g) hl
+    simp only [litCost]
+    unfold arrivedAt at h
+    split at h
+    · next x g' p n jj hq =>
+      rw [hq]
+      simp only [Bool.and_eq_true, beq_iff_eq, Bool.or_eq_true] at h
+      obtain ⟨⟨hpn, hjj⟩, hg⟩ := h
+      simp [qCost, hpn, hg, hjj]
+    · cases h
+  simp [termCost, this]
+
+/-- A move of a side that needs two moves or more does not mate, and leaves it its altar. -/
+theorem mv_not_mated {S S' : State} {k : Kind} (hm : sp.Mv S (k, S')) {free : Nat → Bool}
+    (h : sp.NeedsGE S S.turn free 2) (htl : 0 < S.tl S.turn) :
+    mated S' = false ∧ 0 < S'.tl S.turn := by
+  have hR0 : ∀ r, S.R S.turn = some r → 2 ≤ r := fun r hr => by
+    have := h.1; simp [clockLeast, hr] at this; omega
+  have hturn : S'.turn.opp = S.turn := by rw [sp.mv_turn hm]; simp
+  have hRS : S'.R S.turn ≠ some 0 ∧ 0 < S'.tl S.turn := by
+    cases hm with
+    | tick r hR hr => have := hR0 r hR; simp; omega
+    | altar htl' hc =>
+      obtain ⟨j, hj, hcost⟩ := sp.complete_cost (free := free) hc
+      have := h.2 j hj _ hcost
+      refine ⟨?_, by simp; omega⟩
+      intro h'; simp at h'; have := hR0 0 h'; omega
+    | qxE i hi he hR hq =>
+      split
+      · have := h.1; simp [clockLeast, *] at this; simp; omega
+      · refine ⟨?_, by simpa using htl⟩
+        simp [Side.ne_opp]; intro h'; have := hR0 0 h'; omega
+    | clock i hi hq hR =>
+      have := h.1; simp [clockLeast, hR] at this; simp; omega
+    | pxQ i =>
+      split <;> refine ⟨?_, by simpa using htl⟩ <;> (simp; intro h'; have := hR0 0 h'; omega)
+    | _ => refine ⟨?_, by simpa using htl⟩; simp; intro h'; have := hR0 0 h'; omega
+  refine ⟨?_, hRS.2⟩
+  simp only [mated, hturn, Bool.or_eq_false_iff, beq_eq_false_iff_ne, ne_eq]
+  exact ⟨hRS.1, by have := hRS.2; omega⟩
+
 end Spec
 
 end LatticeChess.Race

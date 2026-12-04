@@ -266,6 +266,214 @@ theorem altar_mem {S : State} (h : 0 < S.tl S.turn) (hc : sp.complete S S.turn =
     (Kind.altar, S.next.setTl S.turn (S.tl S.turn - 1)) ∈ sp.moves S := by
   simp [moves, h, hc]
 
+theorem mv_turn {S S' : State} {k : Kind} (hm : sp.Mv S (k, S')) : S'.turn = S.turn.opp := by
+  cases hm <;> (try split) <;> simp
+
+/-- A move never takes or restores a queen of the side that makes it. -/
+theorem mv_dead_own {S S' : State} {k : Kind} (hm : sp.Mv S (k, S')) (v : Nat) :
+    S'.q v S.turn = .dead ↔ S.q v S.turn = .dead := by
+  cases hm with
+  | pxQ i hi ho he => split <;> simp
+  | qxE i hi he hR hq =>
+    split <;> (by_cases hv : v = i <;> simp [hv, hq])
+  | on i x g p n j hi hq hp => by_cases hv : v = i <;> simp [hv, hq]
+  | arrive i x g p n j jj hi hq => by_cases hv : v = i <;> simp [hv, hq]
+  | clock i hi hq => by_cases hv : v = i <;> simp [hv, hq]
+  | launch i x g need hi hq => by_cases hv : v = i <;> simp [hv, hq]
+  | back i x g p n j hi hq hp => by_cases hv : v = i <;> (try split) <;> simp [hv, hq]
+  | _ => simp
+
+/-- The other side's queens are untouched, or taken. -/
+theorem mv_q_opp {S S' : State} {k : Kind} (hm : sp.Mv S (k, S')) (v : Nat) :
+    S'.q v S.turn.opp = S.q v S.turn.opp ∨ S'.q v S.turn.opp = .dead := by
+  cases hm with
+  | pxQ i hi ho he => by_cases hv : v = i <;> split <;> simp [hv]
+  | qxE i hi he hR hq => by_cases hv : v = i <;> split <;> simp [hv]
+  | on i => left; simp
+  | arrive i => left; simp
+  | clock i => left; simp
+  | launch i => left; simp
+  | back i => left; simp
+  | tick => left; simp
+  | altar => left; simp
+  | set => left; simp
+  | wait => left; simp
+
+/-- Pawns only go forward. -/
+theorem mv_f_mono {S S' : State} {k : Kind} (hm : sp.Mv S (k, S')) (v : Nat) : S.f v ≤ S'.f v := by
+  cases hm with
+  | pxQ i hi ho he => split <;> (try by_cases hv : v = i) <;> simp_all
+  | set i hi ho hp hf => by_cases hv : v = i <;> simp_all
+  | qxE i => split <;> simp
+  | _ => exact Nat.le_refl _
+
+/-- The side that did not move keeps its altar. -/
+theorem mv_tl_opp {S S' : State} {k : Kind} (hm : sp.Mv S (k, S')) : S'.tl S.turn.opp = S.tl S.turn.opp := by
+  cases hm <;> (try split) <;> simp [Side.opp_ne]
+
+/-- ... and its clock, unless its queen on E is taken. -/
+theorem mv_R_opp {S S' : State} {k : Kind} (hm : sp.Mv S (k, S')) (hk : ∀ i, k ≠ .qxE i) :
+    S'.R S.turn.opp = S.R S.turn.opp := by
+  cases hm with
+  | qxE i => exact absurd rfl (hk i)
+  | pxQ i => split <;> simp
+  | _ => simp [Side.opp_ne]
+
+/-- Routes stay no longer than the detour. -/
+theorem mv_routes {S S' : State} {k : Kind} (hm : sp.Mv S (k, S'))
+    (h : ∀ i s x g p n j, S.q i s = .route x g p n j → n ≤ sp.t + 1) :
+    ∀ i s x g p n j, S'.q i s = .route x g p n j → n ≤ sp.t + 1 := by
+  intro i s x g p n j hq
+  cases hm with
+  | on u x' g' p' n' j' hi hq' hp =>
+    by_cases hv : i = u ∧ s = S.turn
+    · obtain ⟨rfl, rfl⟩ := hv; simp at hq; obtain ⟨-, -, -, rfl, -⟩ := hq; exact h _ _ _ _ _ _ _ hq'
+    · simp [hv] at hq; exact h _ _ _ _ _ _ _ hq
+  | arrive u x' g' p' n' j' jj hi hq' =>
+    by_cases hv : i = u ∧ s = S.turn
+    · obtain ⟨rfl, rfl⟩ := hv; simp at hq; obtain ⟨-, -, -, rfl, -⟩ := hq; exact h _ _ _ _ _ _ _ hq'
+    · simp [hv] at hq; exact h _ _ _ _ _ _ _ hq
+  | back u x' g' p' n' j' hi hq' =>
+    by_cases hv : i = u ∧ s = S.turn
+    · obtain ⟨rfl, rfl⟩ := hv; simp at hq; split at hq
+      · cases hq
+      · simp at hq; obtain ⟨-, -, -, rfl, -⟩ := hq; exact h _ _ _ _ _ _ _ hq'
+    · simp [hv] at hq; exact h _ _ _ _ _ _ _ hq
+  | launch u x' g' need hi hq' hs hx =>
+    by_cases hv : i = u ∧ s = S.turn
+    · obtain ⟨rfl, rfl⟩ := hv; simp at hq; obtain ⟨-, -, -, rfl, -⟩ := hq
+      unfold ExitOK at hx; omega
+    · simp [hv] at hq; exact h _ _ _ _ _ _ _ hq
+  | clock u =>
+    by_cases hv : i = u ∧ s = S.turn
+    · obtain ⟨rfl, rfl⟩ := hv; simp at hq
+    · simp [hv] at hq; exact h _ _ _ _ _ _ _ hq
+  | qxE u hi he hR hq0 =>
+    apply h i s x g p n j
+    split at hq <;> simp only [State.setR_q, State.setQ_q, State.next_q] at hq <;> split at hq <;>
+      (try split at hq) <;> simp_all
+  | pxQ u hi ho he =>
+    apply h i s x g p n j
+    split at hq <;> simp only [State.setF_q, State.setQ_q, State.next_q] at hq <;> split at hq <;>
+      simp_all
+  | tick => simp only [State.setR_q, State.next_q] at hq; exact h _ _ _ _ _ _ _ hq
+  | altar => simp only [State.setTl_q, State.next_q] at hq; exact h _ _ _ _ _ _ _ hq
+  | set => simp only [State.setF_q, State.next_q] at hq; exact h _ _ _ _ _ _ _ hq
+  | wait => simp only [State.next_q] at hq; exact h _ _ _ _ _ _ _ hq
+
+theorem exposed_congr {S S' : State} {i : Nat}
+    (hq : S'.q i (sp.owner i).opp = S.q i (sp.owner i).opp) (hf : S'.f i = S.f i) :
+    sp.exposed S' i = sp.exposed S i := by
+  unfold exposed; rw [hq, hf]
+
+/-- After a move, a queen of the mover's that stands on a guarded exit, where none did before, is
+    the one it moved, and the move changed nothing else. -/
+theorem exposed_source {S S' : State} {k : Kind} (hm : sp.Mv S (k, S'))
+    {i : Nat} (ho : (sp.owner i).opp = S.turn) (he : sp.exposed S' i = true)
+    (hno : sp.exposed S i = false) :
+    ∃ q, S' = S.next.setQ i S.turn q ∧ S.q i S.turn ≠ .dead ∧ i < sp.nc := by
+  have key : ∀ S'' : State, sp.exposed S'' i = true → S''.q i S.turn = S.q i S.turn →
+      S''.f i = S.f i → False := fun S'' he' hq hf => by
+    rw [sp.exposed_congr (by rw [ho]; exact hq) hf, hno] at he'; cases he'
+  have hne : ∀ u, sp.owner u = S.turn → u ≠ i := by
+    intro u hu hui; subst hui; rw [hu] at ho; exact Side.opp_ne _ ho
+  cases hm with
+  | on u x g p n j hi hq hp =>
+    by_cases hui : u = i
+    · subst hui; exact ⟨_, rfl, by simp [hq], hi⟩
+    · exact (key _ he (by simp [Ne.symm hui]) rfl).elim
+  | arrive u x g p n j jj hi hq =>
+    by_cases hui : u = i
+    · subst hui; exact ⟨_, rfl, by simp [hq], hi⟩
+    · exact (key _ he (by simp [Ne.symm hui]) rfl).elim
+  | launch u x g need hi hq =>
+    by_cases hui : u = i
+    · subst hui; exact ⟨_, rfl, by simp [hq], hi⟩
+    · exact (key _ he (by simp [Ne.symm hui]) rfl).elim
+  | back u x g p n j hi hq =>
+    by_cases hui : u = i
+    · subst hui; exact ⟨_, rfl, by simp [hq], hi⟩
+    · exact (key _ he (by simp [Ne.symm hui]) rfl).elim
+  | clock u hi hq =>
+    by_cases hui : u = i
+    · subst hui; unfold exposed at he; rw [ho] at he; simp at he
+    · exact (key _ he (by simp [Ne.symm hui]) rfl).elim
+  | qxE u hi he' hR hq =>
+    by_cases hui : u = i
+    · subst hui
+      split at he <;> (unfold exposed at he; rw [ho] at he; simp at he)
+    · split at he <;> exact (key _ he (by simp [Ne.symm hui]) rfl).elim
+  | pxQ u hi hu =>
+    have := hne u hu
+    split at he <;> exact (key _ he (by simp) (by simp [Ne.symm this])).elim
+  | set u hi hu =>
+    have := hne u hu
+    exact (key _ he rfl (by simp [Ne.symm this])).elim
+  | tick => exact (key _ he rfl rfl).elim
+  | altar => exact (key _ he rfl rfl).elim
+  | wait => exact (key _ he rfl rfl).elim
+
+theorem sigma_tick1 {S : State} (h : S.R S.turn = some 1) :
+    sp.sigma S = (sp.moves S).find? (fun m => m.1 == .tick) := by
+  unfold sigma; simp [h]
+
+theorem sigma_altar1 {S : State} (h : S.R S.turn ≠ some 1) (htl : S.tl S.turn = 1)
+    (hc : sp.complete S S.turn = true) :
+    sp.sigma S = (sp.moves S).find? (fun m => m.1 == .altar) := by
+  unfold sigma; simp [h, htl, hc]
+
+theorem sigma_pxq {S : State} {m : Kind × State} (h : S.R S.turn ≠ some 1)
+    (hc : ¬ (S.tl S.turn = 1 ∧ sp.complete S S.turn = true))
+    (hp : (sp.moves S).find? (fun m => isPxQ m.1) = some m) : sp.sigma S = some m := by
+  have hc' : (decide (S.tl S.turn = 1) && sp.complete S S.turn) = false := by
+    cases h' : sp.complete S S.turn <;> simp_all
+  unfold sigma
+  simp [h, hc', hp]
+
+theorem sigma_tick {S : State} {r : Nat} (hR : S.R S.turn = some r) (h1 : r ≠ 1) (h0 : 0 < r)
+    (hc : ¬ (S.tl S.turn = 1 ∧ sp.complete S S.turn = true))
+    (hp : (sp.moves S).find? (fun m => isPxQ m.1) = none) :
+    sp.sigma S = (sp.moves S).find? (fun m => m.1 == .tick) := by
+  have hc' : (decide (S.tl S.turn = 1) && sp.complete S S.turn) = false := by
+    cases h' : sp.complete S S.turn <;> simp_all
+  unfold sigma
+  simp [hR, h1, hc', hp, h0]
+
+/-- The clock's next tick is the move `pick` finds. -/
+theorem pick_tick {S : State} {r : Nat} (h : S.R S.turn = some r) (hr : 0 < r) :
+    (sp.moves S).find? (fun m => m.1 == .tick) = some (.tick, S.next.setR S.turn (some (r - 1))) := by
+  obtain ⟨m, hm⟩ := Option.isSome_iff_exists.mp
+    (sp.find_moves_isSome (p := (· == .tick)) (sp.tick_mem h hr) (by simp))
+  rw [hm]
+  obtain ⟨hmv, hk⟩ := sp.find_moves (p := (· == .tick)) hm
+  obtain ⟨k, S'⟩ := m
+  simp only [beq_iff_eq] at hk; subst hk
+  cases hmv with
+  | tick r' hR' hr' => rw [h] at hR'; cases hR'; rfl
+
+/-- So is the altar's next move. -/
+theorem pick_altar {S : State} (h : 0 < S.tl S.turn) (hc : sp.complete S S.turn = true) :
+    (sp.moves S).find? (fun m => m.1 == .altar) =
+      some (.altar, S.next.setTl S.turn (S.tl S.turn - 1)) := by
+  obtain ⟨m, hm⟩ := Option.isSome_iff_exists.mp
+    (sp.find_moves_isSome (p := (· == .altar)) (sp.altar_mem h hc) (by simp))
+  rw [hm]
+  obtain ⟨hmv, hk⟩ := sp.find_moves (p := (· == .altar)) hm
+  obtain ⟨k, S'⟩ := m
+  simp only [beq_iff_eq] at hk; subst hk
+  cases hmv with
+  | altar => rfl
+
+/-- A queen on a guarded exit can be taken. -/
+theorem pxQ_mem {S : State} {i : Nat} (hi : i < sp.nc) (ho : sp.owner i = S.turn)
+    (he : sp.exposed S i = true) :
+    (Kind.pxQ i, if S.f i = 0 then (S.next.setQ i S.turn.opp .dead).setF i 2
+      else S.next.setQ i S.turn.opp .dead) ∈ sp.moves S := by
+  simp only [moves, List.mem_append, List.mem_flatMap, ctrls, List.mem_range]
+  refine Or.inl (Or.inr ⟨i, hi, ?_⟩)
+  refine Or.inl (Or.inl (Or.inl (Or.inl (Or.inl (Or.inr ?_)))))
+  simp [ho, he]
+
 end Spec
 
 end LatticeChess.Race
