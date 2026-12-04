@@ -21,8 +21,10 @@
     (`stopped_wins`).
 
   `HypP` is what the phases need of the spec besides `Hyp`. Two facts are hypotheses of
-  `push_wins`, left to the spec's encoding: a property `Reach` of the pawns that each round of the
-  G₃ game keeps (`hreach`), and that each attack the strategy starts has `BlockOK` (`hstart`).
+  `push_wins`, left to the spec's encoding (RaceSpec.lean): a property `Reach` of the pawns that
+  each round of the G₃ game keeps (`hreach`), and, at the pawns where the loser's push makes a term
+  of the winner's hold, that at most one other queen of the term can be shut in, and harmlessly
+  (`StartOK`, `hstart`), from which the attack starts with `BlockOK` (`blockOK_start`).
 -/
 import LatticeChess.RaceAttack
 
@@ -756,18 +758,220 @@ theorem home_terms (HP : sp.HypP) {S : State} (hq : ∀ v, S.q v sp.loser = .hom
   exact (sp.termCost_home (HP.len _ j hj) htl (fun l _ => Or.inl (hq l.1)) c hc).2 rfl
     (sp.not_holds hno hj)
 
+/-! ## What the encoding gives at the start of an attack -/
+
+/-- Term `j` of side `s` holds at the pawns `f`. -/
+def termHolds (f : Nat → Nat) (s : Side) (j : Nat) : Bool :=
+  (sp.termAt s j).all fun l => l.2 == decide (f l.1 ≥ 1)
+
+/-- A term of the loser's that holds at the pawns `f` needs the queen of `v`. -/
+def Danger (f : Nat → Nat) (v : Nat) : Prop :=
+  ∃ jY, jY < (sp.terms sp.loser).length ∧ (v, true) ∈ sp.termAt sp.loser jY ∧
+    sp.termHolds f sp.loser jY = true
+
+/-- The blocking argument's two cases at the pawns `f`, for the winner's target `j` and the
+    queen of its pushed controller `w`: (a) no push of the loser's would cost the target a detour,
+    and no term of the loser's with `w` holds; or (b) each term of the loser's has a false literal
+    of a controller of the winner's. -/
+def BlockP (f : Nat → Nat) (j w : Nat) : Prop :=
+  ((∀ v, (v, false) ∈ sp.termAt sp.winner j → sp.owner v = sp.loser → sp.pushable v = true →
+      f v ≠ 0) ∧
+    ∀ jY g, jY < (sp.terms sp.loser).length → (w, g) ∈ sp.termAt sp.loser jY →
+      sp.termHolds f sp.loser jY = false) ∨
+  (∀ jY, jY < (sp.terms sp.loser).length → ∃ v g, (v, g) ∈ sp.termAt sp.loser jY ∧
+    sp.owner v ≠ sp.loser ∧ (g == decide (f v ≥ 1)) = false)
+
+/-- **What the encoding must give when the winner starts an attack** on its term `j` at the
+    pawns `f`, sending the queen of `v0` out first: at most one other queen of a pushed controller
+    of the term, `w`, can be shut in, and harmlessly (`BlockP`), provided the queen sent out first
+    is one that a term of the loser's that holds needs whenever `w`'s is (the strategy's rank). -/
+def StartOK (f : Nat → Nat) (j v0 : Nat) : Prop :=
+  ∀ w, (w, true) ∈ sp.termAt sp.winner j → w ≠ v0 → 1 ≤ f w → (sp.Danger f w → sp.Danger f v0) →
+    (∀ w', (w', true) ∈ sp.termAt sp.winner j → w' ≠ v0 → 1 ≤ f w' → w' = w) ∧ sp.BlockP f j w
+
+theorem find?_range_lt {p : Nat → Bool} : ∀ {m j : Nat}, (List.range m).find? p = some j →
+    ∀ i, i < j → p i = false
+  | 0, j, h => by simp at h
+  | m + 1, j, h => by
+    rw [List.range_succ, List.find?_append] at h
+    cases hm : (List.range m).find? p with
+    | some j' =>
+      rw [hm] at h
+      simp only [Option.some_or, Option.some.injEq] at h
+      subst h
+      exact find?_range_lt hm
+    | none =>
+      rw [hm] at h
+      intro i hi
+      have hj : j = m := by
+        simp only [Option.none_or, List.find?_cons, List.find?_nil] at h
+        split at h <;> simp_all
+      subst hj
+      have := List.find?_eq_none.mp hm i (List.mem_range.mpr hi)
+      simpa using this
+
+/-- With every queen at home, a term is live just when it holds. -/
+theorem live_home {S : State} {s : Side} (hq : ∀ v s', S.q v s' = .home) (j : Nat) :
+    sp.live S s j = sp.termHolds S.f s j := by
+  unfold live termHolds
+  apply List.all_congr rfl
+  intro l
+  obtain ⟨v, g⟩ := l
+  simp [carried, hq, truth, shut]
+
+theorem danger_home {S : State} (hq : ∀ v s', S.q v s' = .home) {l : Home} :
+    sp.danger S sp.winner l = true ↔ 1 ≤ S.f l.v ∧ sp.Danger S.f l.v := by
+  unfold danger blockable Danger
+  simp only [hq, Bool.and_eq_true, decide_eq_true_eq, beq_self_eq_true, and_true,
+    List.any_eq_true, termIdx, List.mem_range, List.contains_iff_mem, sp.live_home hq,
+    show sp.winner.opp = sp.loser from rfl]
+  constructor
+  · rintro ⟨h1, jY, hj, hh, hm⟩; exact ⟨h1, jY, hj, hm, hh⟩
+  · rintro ⟨h1, jY, hj, hm, hh⟩; exact ⟨h1, jY, hj, hh, hm⟩
+
+/-- A literal of the other side's controller that is false costs the detour or more from home,
+    whatever pushes are free. -/
+theorem fromHome_other {S : State} {s : Side} {free : Nat → Bool} {v : Nat} {g : Bool} {c : Nat}
+    (h : sp.fromHome S s free v g = some c) (ho : sp.owner v ≠ s)
+    (hg : (g == decide (S.f v ≥ 1)) = false) : sp.t + 1 ≤ c := by
+  unfold fromHome at h
+  simp only [ho, ↓reduceIte] at h
+  cases g <;> by_cases h1 : 1 ≤ S.f v <;> by_cases h0 : S.f v = 0 <;> simp_all <;> omega
+
+/-- At home, a term with a false literal of the other side's controllers needs `L + 1` moves or
+    more, whatever pushes are free. -/
+theorem termCost_home_other {S : State} {s : Side} {free : Nat → Bool} {j : Nat}
+    (hlen : (sp.termAt s j).length = sp.k) (htl : S.tl s = sp.c)
+    (hq : ∀ l ∈ sp.termAt s j, S.q l.1 s = .home ∨ S.q l.1 s = .dead)
+    {v : Nat} {g : Bool} (hv : (v, g) ∈ sp.termAt s j) (ho : sp.owner v ≠ s)
+    (hf : (g == decide (S.f v ≥ 1)) = false) :
+    ∀ c, sp.termCost S s free j = some c → sp.L + 1 ≤ c := by
+  intro c hc
+  simp only [termCost, Option.map_eq_some_iff] at hc
+  obtain ⟨b, hb, rfl⟩ := hc
+  have h2 := (costSum_ge (sp.litCost S s free j) sp.t
+    (fun l => decide (sp.owner l.1 = s) || (l.2 == decide (S.f l.1 ≥ 1))) _ (fun l hl a ha => by
+      have hh := sp.litCost_home (hq l hl) ha
+      refine ⟨sp.fromHome_ge hh.2, fun hP => ?_⟩
+      simp only [Bool.or_eq_false_iff, decide_eq_false_iff_not] at hP
+      exact sp.fromHome_other hh.2 hP.1 hP.2) b hb).2 (by
+        rw [List.all_eq_false]
+        exact ⟨(v, g), hv, by simp [ho, hf]⟩)
+  rw [hlen] at h2
+  unfold L; rw [htl]; omega
+
+theorem homeExit_true_ne_F {S : State} {s : Side} {v : Nat} {x : Exit}
+    (h : sp.homeExit S s v true = some x) : x ≠ .F := by
+  unfold homeExit at h
+  intro hx; subst hx
+  by_cases hs : shut S v s = true <;> by_cases ho : sp.owner v = s <;>
+    by_cases h1 : S.f v = 1 <;> simp_all
+
+/-- **`BlockOK` at the start of an attack**, from what the encoding gives (`StartOK`): from a
+    position with every queen at home where its target `j` holds, the winner has sent out a queen
+    `l` of least rank. -/
+theorem blockOK_start (H : sp.Hyp) (HP : sp.HypP) {S1 S2 : State} {j : Nat} {pl pl2 : Plan}
+    {l : Home} {Q : Queen} (hq1 : ∀ v s, S1.q v s = .home) (htlY : S1.tl sp.loser = sp.c)
+    (hRY : S1.R sp.loser = none) (hpush : ∀ v, 1 ≤ S1.f v → sp.pushable v = true)
+    (hpl : sp.termPlan S1 sp.winner j = some pl) (hhold : sp.termHolds S1.f sp.winner j = true)
+    (hl : l ∈ pl.home) (hrank : ∀ l' ∈ pl.home, sp.rank S1 sp.winner l ≤ sp.rank S1 sp.winner l')
+    (hst : (l.v, true) ∈ sp.termAt sp.winner j → 1 ≤ S1.f l.v → sp.StartOK S1.f j l.v)
+    (hQ : ∃ g p n jj, Q = .route l.x g p n jj)
+    (hq2 : ∀ v s, S2.q v s = if v = l.v ∧ s = sp.winner then Q else .home)
+    (hf2 : S2.f = S1.f) (hR2 : S2.R = S1.R) (htl2 : S2.tl = S1.tl)
+    (hpl2 : sp.termPlan S2 sp.winner j = some pl2) : sp.BlockOK S2 j pl2 := by
+  have hXY : sp.winner ≠ sp.loser := by simp [loser]
+  have hYX : sp.loser ≠ sp.winner := fun h => hXY h.symm
+  obtain ⟨gQ, pQ, nQ, jQ, rfl⟩ := hQ
+  have hpos : ∀ v g, (v, g) ∈ sp.termAt sp.winner j → 1 ≤ S1.f v → g = true := by
+    intro v g hv hf
+    have := List.all_eq_true.mp hhold (v, g) hv
+    cases g
+    · simp at this; omega
+    · rfl
+  -- a queen at home in the plan after the launch, that can be shut in
+  have key : ∀ l' ∈ pl2.home, blockable S2 sp.winner l' = true →
+      (l'.v, true) ∈ sp.termAt sp.winner j ∧ l'.v ≠ l.v ∧ 1 ≤ S1.f l'.v ∧ l' ∈ pl.home ∧
+      blockable S1 sp.winner l' = true := by
+    intro l' hl' hb'
+    obtain ⟨hlt', hlq', hlx'⟩ := (sp.mem_home hpl2).mp hl'
+    have hne : l'.v ≠ l.v := by
+      intro h; rw [hq2] at hlq'; simp [h] at hlq'
+    have hf' : 1 ≤ S1.f l'.v := by
+      unfold blockable at hb'; rw [hf2] at hb'; simp at hb'; exact hb'.1
+    refine ⟨hpos _ _ hlt' hf' ▸ hlt', hne, hf', (sp.mem_home hpl).mpr ⟨hlt', hq1 _ _, ?_⟩, ?_⟩
+    · rw [← hlx']
+      exact (sp.homeExit_congr (shut_congr (by rw [hq2, hq1]; simp) (by rw [hf2]))
+        (by rw [hf2])).symm
+    · simp [blockable, hf', hq1]
+  intro l' hl' hb'
+  obtain ⟨hlt', hne', hf', hl'1, hb1'⟩ := key l' hl' hb'
+  -- the first queen out could be shut in too, and is in danger if this one is
+  have hrk := hrank l' hl'1
+  have hr1 : sp.rank S1 sp.winner l' ≤ 1 := by
+    simp only [rank, hb1', ↓reduceIte]; split <;> omega
+  have hbl : blockable S1 sp.winner l = true := by
+    cases hb : blockable S1 sp.winner l
+    · have : sp.rank S1 sp.winner l = 2 := by simp [rank, danger, hb]
+      omega
+    · rfl
+  have hfl : 1 ≤ S1.f l.v := by simp [blockable] at hbl; exact hbl.1
+  obtain ⟨hlt, -, hlx⟩ := (sp.mem_home hpl).mp hl
+  have hgl := hpos _ _ hlt hfl
+  have hdang : sp.Danger S1.f l'.v → sp.Danger S1.f l.v := by
+    intro hD
+    have h0 : sp.danger S1 sp.winner l' = true := (sp.danger_home hq1).mpr ⟨hf', hD⟩
+    have hr0 : sp.rank S1 sp.winner l' = 0 := by simp [rank, h0]
+    have hdl : sp.danger S1 sp.winner l = true := by
+      cases hd : sp.danger S1 sp.winner l
+      · have : 1 ≤ sp.rank S1 sp.winner l := by
+          simp only [rank, hd, Bool.false_eq_true, ↓reduceIte]; split <;> omega
+        omega
+      · rfl
+    exact ((sp.danger_home hq1).mp hdl).2
+  obtain ⟨huniq, hbp⟩ := hst (hgl ▸ hlt) hfl l'.v hlt' hne' hf' hdang
+  refine ⟨⟨H.clock _ (hpush _ hf'), fun v x g p n jj hv => ?_, by rw [hR2]; exact hRY, ?_⟩,
+    fun l'' hl'' hb'' => huniq l''.v (key l'' hl'' hb'').1 (key l'' hl'' hb'').2.1
+      (key l'' hl'' hb'').2.2.1⟩
+  · -- the only queen of the winner's out is the first, by her exit, which is not eF
+    rw [hq2] at hv
+    split at hv
+    · cases hv
+      rw [hgl] at hlx
+      exact sp.homeExit_true_ne_F hlx
+    · cases hv
+  · rcases hbp with ⟨h1, h2⟩ | hb
+    · refine Or.inl ⟨fun v hv ho hp => ?_, fun jY hjY c hc => ?_, fun jY g hg hjY c hc => ?_⟩
+      · unfold freeT at hv
+        simp only [Bool.and_eq_true, List.contains_iff_mem, beq_iff_eq] at hv
+        rw [hf2]; exact h1 v hv.1 ho hp
+      · exact (sp.termCost_home (HP.len _ jY hjY) (by rw [htl2]; exact htlY)
+          (fun l0 _ => Or.inl (by rw [hq2]; simp [hYX])) c hc).1
+      · exact (sp.termCost_home (HP.len _ jY hjY) (by rw [htl2]; exact htlY)
+          (fun l0 _ => Or.inl (by rw [hq2]; simp [hYX])) c hc).2 rfl
+          (by rw [hf2]; exact h2 jY g hjY hg)
+    · refine Or.inr (fun jY hjY c hc => ?_)
+      obtain ⟨v, g, hv, ho, hfv⟩ := hb jY hjY
+      exact sp.termCost_home_other (HP.len _ jY hjY) (by rw [htl2]; exact htlY)
+        (fun l0 _ => Or.inl (by rw [hq2]; simp [hYX])) hv ho (by rw [hf2]; exact hfv) c hc
+
 /-- **The loser pushes in the push phase.** If that makes a term of the winner's hold, the
     strategy attacks the first such term, whose plan then needs `L - 1` moves (the attack's
-    invariant, given `BlockOK`); otherwise it makes a good push, and the push phase goes on. -/
+    invariant, with `BlockOK` from the encoding's `StartOK`); otherwise it makes a good push, and
+    the push phase goes on. -/
 theorem push_reply (H : sp.Hyp) (HP : sp.HypP) {Reach : (Nat → Nat) → Prop}
     (hreach : ∀ f u v, Reach f → u ∈ sp.pushes f sp.loser →
       sp.holdsAt (upd f u) sp.winner = false → v ∈ sp.pushes (upd f u) sp.winner →
       sp.goodPush (upd f u) sp.winner v = true → Reach (upd (upd f u) v))
+    (hstart : ∀ f u j v0, Reach f → sp.holdsAt f sp.loser = false → u ∈ sp.pushes f sp.loser →
+      j < (sp.terms sp.winner).length → sp.termHolds (upd f u) sp.winner j = true →
+      (∀ j', j' < j → sp.termHolds (upd f u) sp.winner j' = false) →
+      (v0, true) ∈ sp.termAt sp.winner j → 1 ≤ upd f u v0 → sp.StartOK (upd f u) j v0)
     {S S1 : State} {u : Nat} (hP : sp.PushInv Reach S) (hmv : sp.Mv S (.set u, S1)) :
     ∃ m, sp.sigma S1 = some m ∧
       ((sp.PushInv Reach m.2 ∧ zerosN m.2 sp.nc + 2 ≤ zerosN S sp.nc) ∨
        (∃ j pl, m.2.tg = some j ∧ sp.termPlan m.2 sp.winner j = some pl ∧
-         (sp.BlockOK m.2 j pl → sp.AttackInv m.2 j pl) ∧ pl.r + 1 = sp.L ∧
+         sp.AttackInv m.2 j pl ∧ pl.r + 1 = sp.L ∧
          zerosN m.2 sp.nc + 1 ≤ zerosN S sp.nc ∧
          aliveN m.2 sp.loser sp.nc = aliveN S sp.loser sp.nc)) := by
   have hI := hP.home
@@ -907,8 +1111,9 @@ theorem push_reply (H : sp.Hyp) (HP : sp.HypP) {Reach : (Nat → Nat) → Prop}
     rw [hT1] at hm0
     rw [hm0] at hsig
     simp only [Option.map_some] at hsig
-    obtain ⟨l, hl, -, -, rfl⟩ := hcase.resolve_right
+    obtain ⟨l, hl, -, hrank, rfl⟩ := hcase.resolve_right
       (fun ⟨v, _, x, g, p, n, jj, hqv, _⟩ => by rw [hq1] at hqv; cases hqv)
+    rw [hT1] at hrank
     obtain ⟨hlt, hlq, hlx⟩ := (sp.mem_home hpl).mp hl
     obtain ⟨-, hok, hng⟩ := sp.homeExit_ok hlx
     have hc0 : sp.t ≤ sp.exitCost l.x l.g ∧ sp.exitCost l.x l.g ≤ sp.t + 1 := by
@@ -944,8 +1149,35 @@ theorem push_reply (H : sp.Hyp) (HP : sp.HypP) {Reach : (Nat → Nat) → Prop}
         (by rw [hf2])
     obtain ⟨pl2, hpl2, hr2⟩ := sp.plan_change hpl (H.ndX j) hlt hlit ha ha' (by rw [htl2])
     have hr2' : pl2.r + 1 = sp.L := by omega
-    refine ⟨_, hsig', Or.inr ⟨j, pl2, htg2, hpl2, fun hblk => ?_, hr2', ?_, ?_⟩⟩
-    · dsimp only at hblk ⊢
+    -- the target holds, and no term before it does
+    have hhold : sp.termHolds S1.f sp.winner j = true := by
+      cases hh : sp.termHolds S1.f sp.winner j
+      · have := (sp.termPlan_home HP hjlt (fun v => hq1 v _) (fun v => hshut1 v _) hfle1
+          htlX1).2 pl hpl hh
+        omega
+      · rfl
+    have hfirst : ∀ j', j' < j → sp.termHolds S1.f sp.winner j' = false := by
+      intro j' hj'
+      have hp' := find?_range_lt hj j' hj'
+      cases hh : sp.termHolds S1.f sp.winner j'
+      · rfl
+      · obtain ⟨pl', hpl', hr'⟩ := (sp.termPlan_home HP (by omega) (fun v => hq1 v _)
+          (fun v => hshut1 v _) hfle1 htlX1).1 hh
+        simp [hpl', hr'] at hp'
+    have hpush1 : ∀ v, 1 ≤ S1.f v → sp.pushable v = true := by
+      intro v hv
+      rw [hf1] at hv; unfold upd at hv
+      by_cases hvu : v = u
+      · subst hvu; exact hp
+      · simp only [hvu, ↓reduceIte] at hv; exact (hP.f1 v (by omega)).2
+    have hst : (l.v, true) ∈ sp.termAt sp.winner j → 1 ≤ S1.f l.v → sp.StartOK S1.f j l.v := by
+      intro h1 h2
+      rw [hf1] at h2 hhold hfirst ⊢
+      exact hstart S.f u j l.v hP.reach hP.noY hupush hjlt hhold hfirst h1 h2
+    have hblk : sp.BlockOK S2 j pl2 := sp.blockOK_start H HP hq1 htlY1 (hR1 _) hpush1 hpl hhold hl
+      hrank hst ⟨l.g, 1, sp.exitCost l.x l.g, none, rfl⟩ hq2 hf2 hR2 htl2 hpl2
+    refine ⟨_, hsig', Or.inr ⟨j, pl2, htg2, hpl2, ?_, hr2', ?_, ?_⟩⟩
+    · dsimp only
       refine ⟨hT2, htg2, hjlt, by rw [hR2]; exact hR1 _, hpl2, by omega, ?_, by rw [htl2, htlX1]; exact HP.c1,
         by rw [htl2, htlY1]; exact HP.c1, fun i hiX => sp.exposed_false (Or.inl ?_), fun i hi => ?_,
         fun v hv => ?_, fun i s x g p n jj h => ?_, fun i x g p n jj h hx => ?_,
@@ -988,14 +1220,16 @@ theorem push_reply (H : sp.Hyp) (HP : sp.HypP) {Reach : (Nat → Nat) → Prop}
 /-- **The push phase wins.** From the push phase, the loser has no mate, and the strategy mates
     within twice `L` moves plus the unset pawns plus the controllers. Two facts come from the
     spec's encoding: `Reach` holds of the pawns after each round of the G₃ game the strategy plays
-    (`hreach`), and each attack the strategy starts has its queens at home safe (`hstart`). -/
+    (`hreach`), and `StartOK` where a push of the loser's makes a term of the winner's hold
+    (`hstart`). -/
 theorem push_wins (H : sp.Hyp) (HP : sp.HypP) {Reach : (Nat → Nat) → Prop}
     (hreach : ∀ f u v, Reach f → u ∈ sp.pushes f sp.loser →
       sp.holdsAt (upd f u) sp.winner = false → v ∈ sp.pushes (upd f u) sp.winner →
       sp.goodPush (upd f u) sp.winner v = true → Reach (upd (upd f u) v))
-    (hstart : ∀ S u m j pl, sp.PushInv Reach S → u ∈ sp.pushes S.f sp.loser →
-      sp.sigma (S.next.setF u 1) = some m → m.2.tg = some j →
-      sp.termPlan m.2 sp.winner j = some pl → sp.BlockOK m.2 j pl) :
+    (hstart : ∀ f u j v0, Reach f → sp.holdsAt f sp.loser = false → u ∈ sp.pushes f sp.loser →
+      j < (sp.terms sp.winner).length → sp.termHolds (upd f u) sp.winner j = true →
+      (∀ j', j' < j → sp.termHolds (upd f u) sp.winner j' = false) →
+      (v0, true) ∈ sp.termAt sp.winner j → 1 ≤ upd f u v0 → sp.StartOK (upd f u) j v0) :
     ∀ n (S : State), sp.PushInv Reach S → zerosN S sp.nc + 2 * sp.L + sp.nc ≤ n →
       ∀ m ∈ sp.moves S, mated m.2 = false ∧ sp.WinsIn n m.2 := by
   intro n
@@ -1013,12 +1247,11 @@ theorem push_wins (H : sp.Hyp) (HP : sp.HypP) {Reach : (Nat → Nat) → Prop}
     rcases sp.home_moves hI hmv with ⟨u, rfl⟩ | ⟨i, x, g, rfl⟩ | ⟨i, rfl⟩ | rfl
     · obtain ⟨hS1, hu, ho, hp, hf⟩ := sp.set_inv hmv
       have hupush : u ∈ sp.pushes S.f sp.loser := sp.mem_pushes.mpr ⟨hu, by rw [ho, hT], hp, hf⟩
-      obtain ⟨m2, hsig, hcase⟩ := sp.push_reply H HP hreach hP hmv
+      obtain ⟨m2, hsig, hcase⟩ := sp.push_reply H HP hreach hstart hP hmv
       refine ⟨m2, hsig, Or.inr ?_⟩
       rcases hcase with ⟨hP2, hz⟩ | ⟨j, pl, htg, hpl, hAI, hr, hz, hal⟩
       · exact ih m2.2 hP2 (by omega)
-      · have hblk := hstart S u m2 j pl hP hupush (by rw [← hS1]; exact hsig) htg hpl
-        exact sp.attack_wins H n m2.2 j pl (hAI hblk) (by omega)
+      · exact sp.attack_wins H n m2.2 j pl hAI (by omega)
     · by_cases hg : sp.Guarded S.turn i (S.f i) x g
       · obtain ⟨m2, hsig, hS2, hal⟩ := sp.capture_home H HP hI hmv hg
         exact ⟨m2, hsig, Or.inr (sp.stopped_wins H HP n m2.2 hS2 (by omega))⟩
