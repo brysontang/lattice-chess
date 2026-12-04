@@ -10,6 +10,10 @@
   * `winsWithin50_of_room`: if the clock has room for the whole win
     (`halfmove + 2k ≤ 2·L(N)`), a forced win without the rule is also one with it.
 
+  * `winsWithin_false_of_loses`: if every move of the side to move leaves the other side a
+    forced win, the side to move has none (with `winsWithin_mono`, `winsWithin_of_mate`,
+    `winsWithin_of_replies`, used by `RaceBoard.lean`).
+
   Together: the fifty-move rule changes nothing about forced wins that are shorter than the
   limit. This is the padding step of the PSPACE-hardness proof (docs/COMPLEXITY.md §5):
   embed a hard position in a board large enough that `2·L(N)` exceeds the whole forced win.
@@ -115,6 +119,85 @@ theorem winsWithin50_eq_of_room {k : Nat} {p : Position}
     · rfl
     · have := V.winsWithin50_imp k p h50; rw [h] at this; cases this
   · exact V.winsWithin50_of_room k p hroom h
+
+/-! ## Forced wins compared -/
+
+/-- A forced win within `k` moves is one within any `k' ≥ k`. -/
+theorem winsWithin_mono : ∀ (k k' : Nat) (p : Position), k ≤ k' →
+    V.winsWithin k p = true → V.winsWithin k' p = true
+  | 0, _, _, _, h => by simp [winsWithin] at h
+  | k + 1, 0, _, hk, _ => by omega
+  | k + 1, k' + 1, p, hk, h => by
+    simp only [winsWithin, List.any_eq_true] at h ⊢
+    obtain ⟨m, hm, hw⟩ := h
+    refine ⟨m, hm, ?_⟩
+    by_cases hempty : (V.legalMoves (V.play p m)).isEmpty = true
+    · simp only [hempty, ↓reduceIte] at hw ⊢; exact hw
+    · simp only [hempty, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true, bne_iff_ne, ne_eq,
+        List.all_eq_true] at hw ⊢
+      obtain ⟨hk0, hall⟩ := hw
+      exact ⟨by omega, fun r hr => winsWithin_mono k k' _ (by omega) (hall r hr)⟩
+
+/-- A move that mates wins within one move. -/
+theorem winsWithin_of_mate {k : Nat} {p : Position} {m : Move} (hm : m ∈ V.legalMoves p)
+    (hno : V.legalMoves (V.play p m) = [])
+    (hc : V.inCheck (V.play p m).board (V.play p m).turn = true) :
+    V.winsWithin (k + 1) p = true := by
+  simp only [winsWithin, List.any_eq_true]
+  exact ⟨m, hm, by simp [hno, hc]⟩
+
+/-- A move after which every reply leaves a win within `k` wins within `k + 1`. -/
+theorem winsWithin_of_replies {k : Nat} {p : Position} {m : Move} (hm : m ∈ V.legalMoves p)
+    (hne : V.legalMoves (V.play p m) ≠ []) (hk : k ≠ 0)
+    (h : ∀ r ∈ V.legalMoves (V.play p m), V.winsWithin k (V.play (V.play p m) r) = true) :
+    V.winsWithin (k + 1) p = true := by
+  simp only [winsWithin, List.any_eq_true]
+  refine ⟨m, hm, ?_⟩
+  have : (V.legalMoves (V.play p m)).isEmpty = false := by
+    cases hl : V.legalMoves (V.play p m) with
+    | nil => exact absurd hl hne
+    | cons _ _ => rfl
+  simp only [this, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true, bne_iff_ne, ne_eq,
+    List.all_eq_true]
+  exact ⟨hk, h⟩
+
+/-- **No forced win against a forced win**: if every move of the side to move leaves the other
+    side a forced win, the side to move has none, within any number of moves. -/
+theorem winsWithin_false_of_loses : ∀ (j k : Nat) (p : Position),
+    (∀ m ∈ V.legalMoves p, V.winsWithin k (V.play p m) = true) → V.winsWithin j p = false
+  | 0, _, _, _ => by simp [winsWithin]
+  | j + 1, k, p, h => by
+    cases hw0 : V.winsWithin (j + 1) p with
+    | false => rfl
+    | true =>
+      simp only [winsWithin, List.any_eq_true] at hw0
+      obtain ⟨m, hm, hw⟩ := hw0
+      have hk := h m hm
+      cases k with
+      | zero => simp [winsWithin] at hk
+      | succ k =>
+        simp only [winsWithin, List.any_eq_true] at hk
+        obtain ⟨r, hr, hwr⟩ := hk
+        have hne : (V.legalMoves (V.play p m)).isEmpty = false := by
+          cases hl : V.legalMoves (V.play p m) with
+          | nil => simp [hl] at hr
+          | cons _ _ => rfl
+        simp only [hne, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true, List.all_eq_true] at hw
+        have hj := hw.2 r hr
+        by_cases hempty : (V.legalMoves (V.play (V.play p m) r)).isEmpty = true
+        · cases j with
+          | zero => simp [winsWithin] at hj
+          | succ j =>
+            simp only [winsWithin, List.any_eq_true] at hj
+            obtain ⟨x, hx, _⟩ := hj
+            rw [List.isEmpty_iff] at hempty
+            rw [hempty] at hx
+            simp at hx
+        · simp only [hempty, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true,
+            List.all_eq_true] at hwr
+          have := winsWithin_false_of_loses j k _ hwr.2
+          rw [this] at hj
+          exact absurd hj (by simp)
 
 end Variant
 

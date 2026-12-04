@@ -309,13 +309,14 @@ Done so far:
 - the one-way switch, open in 4 moves and shut forever, on every board size (`Switch.lean`, `SwitchForever.lean`);
 - a padding theorem that carries any gadget passing local checks to every larger board (`Frame.lean`);
 - forced wins of quadratic length, with and without the fifty-move rule (`KnightSnake.lean`, §7).
+- for the construction of [`PSPACE-PLAN.md`](PSPACE-PLAN.md), which replaces F–L's: its whole game as races, won by the QBF's side for every QBF with an explicit strategy (`RaceQBF.lean`), and carried over to any board that realizes those races, under the fifty-move rule too (`RaceBoard.lean`).
 
 A complete machine-checked result would additionally need:
 
 1. a machine model with time/space cost (no such library exists in core Lean; Mathlib has partial Turing-machine support but no complexity classes);
 2. formal definitions of PSPACE, EXPTIME and polynomial-time reductions;
 3. formalized source problems: Stockmeyer–Chandra's $G_3$ as EXPTIME-complete (the short QBF encoding of §5 is already proved, in `G3.lean`);
-4. the gadget reduction itself, which is the bulk of the work: the remaining gadgets (Boolean controllers, crossings, altars), proofs for every size, and the argument that they compose.
+4. the gadget reduction itself, which is the bulk of the work: a board for every QBF that realizes its race games (`Realizes` in `RaceBoard.lean`), that is, the gadgets (Boolean controllers, crossings, altars), proofs for every size, and the argument that they compose.
 
 **Gadgets of every size.** The reduction needs its gadgets at every size, which means reasoning about a whole family of boards rather than running the rules on one. The queen race is now done this way:
 - [`Walls.lean`](../lean/LatticeChess/Walls.lean) proves, for every position and every board size, that a blocked pawn is stuck, that so is a piece hemmed in by its own pieces, and that a side whose pieces are all stuck has no legal move;
