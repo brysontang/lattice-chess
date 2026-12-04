@@ -654,7 +654,7 @@ So the board holds seven controllers: White's for a₀, b₀ and z, Black's for 
    - every QBF with one variable a side (15): 50 K positions or fewer each; without the cut, 1 to 1.6 M (3 minutes in all);
    - the two-round QBF (90 K positions, a second) and the four-literal one (720 K, 15 s);
    - 300 random QBFs of one or two rounds (120 true), including the fifth hole's: a million positions or fewer each, 14 minutes in all (`--random=300 --seed=2`);
-   - random QBFs of up to three rounds (`--rounds=3 --seed=3`): the first seven, up to 21 M positions (17 minutes);
+   - 12 random QBFs of up to three rounds (`--rounds=3 --seed=3`, 3 of them true): up to 23 M positions each, 54 minutes in all;
    - with t = 2, 3 and 4, and with c = 1 and 5 (the board's).
 
    `npm test` checks the tiny instance, the small QBFs and the two-round one. `npm run test:slow` checks the tiny instance and the small QBFs without the cut, the four-literal QBF, and the random QBF of the fifth hole.
