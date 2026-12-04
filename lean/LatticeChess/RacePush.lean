@@ -955,6 +955,84 @@ theorem blockOK_start (H : sp.Hyp) (HP : sp.HypP) {S1 S2 : State} {j : Nat} {pl 
       exact sp.termCost_home_other (HP.len _ jY hjY) (by rw [htl2]; exact htlY)
         (fun l0 _ => Or.inl (by rw [hq2]; simp [hYX])) hv ho (by rw [hf2]; exact hfv) c hc
 
+/-- **The winner's good push**: at its turn, every queen at home, no term of its holding and its
+    G₃ game won, the strategy pushes a pawn that wins the G₃ game, and the push phase goes on. -/
+theorem winner_push (H : sp.Hyp) (HP : sp.HypP) {Reach : (Nat → Nat) → Prop} {S1 : State}
+    (hT1 : S1.turn = sp.winner) (hq1 : ∀ v s, S1.q v s = .home) (hR1 : ∀ s, S1.R s = none)
+    (htlX1 : S1.tl sp.winner = sp.c) (htlY1 : S1.tl sp.loser = sp.c) (htg1 : S1.tg = none)
+    (hf1 : ∀ v, S1.f v ≠ 0 → S1.f v = 1 ∧ sp.pushable v = true)
+    (hX : sp.holdsAt S1.f sp.winner = false) (hg3 : sp.g3wins sp.nc S1.f sp.winner = true)
+    (hreach : ∀ v, v ∈ sp.pushes S1.f sp.winner → sp.goodPush S1.f sp.winner v = true →
+      Reach (upd S1.f v)) :
+    ∃ m, sp.sigma S1 = some m ∧ sp.PushInv Reach m.2 ∧ zerosN m.2 sp.nc + 1 ≤ zerosN S1 sp.nc := by
+  have hWo : sp.winner.opp = sp.loser := rfl
+  have hfle1 : ∀ v, S1.f v ≤ 1 := by
+    intro v
+    by_cases h0 : S1.f v = 0
+    · omega
+    · exact Nat.le_of_eq (hf1 v h0).1
+  have hshut1 : ∀ v s, shut S1 v s = false :=
+    fun v s => shut_of_not_route (fun x g p n jj h => by rw [hq1] at h; cases h)
+  have hnoR1 : ∀ v x g p n jj, S1.q v S1.turn ≠ .route x g p n jj := by
+    intro v x g p n jj h; rw [hq1] at h; cases h
+  have hsig := sp.sigma_home (S := S1) (by rw [hR1])
+    (sp.complete_false (by rw [hT1]; exact H.ne) hnoR1)
+    (sp.find_pxQ_none (fun i _ => sp.exposed_false (Or.inl (hq1 _ _)))) htg1 (sp.out_false hq1)
+  rw [hT1] at hsig
+  have hnone : (sp.termIdx sp.winner).find?
+      (fun jj => (sp.termPlan S1 sp.winner jj).map (·.r) == some sp.L) = none := by
+    rw [List.find?_eq_none]
+    intro jj hjj
+    simp only [termIdx, List.mem_range] at hjj
+    cases hpl : sp.termPlan S1 sp.winner jj with
+    | none => simp
+    | some pl =>
+      have := (sp.termPlan_home HP hjj (fun v => hq1 v _) (fun v => hshut1 v _) hfle1 htlX1).2 pl
+        hpl (sp.not_holds hX hjj)
+      simp; omega
+  rw [hnone] at hsig
+  simp only at hsig
+  obtain ⟨v, hv, hgood⟩ := sp.g3wins_good hg3
+  obtain ⟨v', hv'⟩ : ∃ v', (sp.pushes S1.f sp.winner).find? (sp.goodPush S1.f sp.winner) = some v' :=
+    Option.isSome_iff_exists.mp (List.find?_isSome.mpr ⟨v, hv, hgood⟩)
+  have hv'mem := List.mem_of_find?_eq_some hv'
+  have hv'good := List.find?_some hv'
+  rw [hv'] at hsig
+  obtain ⟨hv'nc, hv'o, hv'p, hv'f⟩ := sp.mem_pushes.mp hv'mem
+  have hmem := sp.set_mem hv'nc (by rw [hT1]; exact hv'o) hv'p hv'f
+  obtain ⟨m, hm⟩ := Option.isSome_iff_exists.mp
+    (sp.find_moves_isSome (p := fun k => k == Kind.set v') hmem (by simp))
+  obtain ⟨hmv2, hk2⟩ := sp.find_moves (p := fun k => k == Kind.set v') hm
+  obtain ⟨k2, S2⟩ := m
+  simp only [beq_iff_eq] at hk2; subst hk2
+  have hmono2 : ∀ w, S1.f w ≤ S2.f w := sp.mv_f_mono hmv2
+  obtain ⟨rfl, -, -, -, -⟩ := sp.set_inv hmv2
+  refine ⟨_, hsig.trans hm, ?_, ?_⟩
+  · have hf2 : (S1.next.setF v' 1).f = upd S1.f v' := upd_f S1 v'
+    have hgood' := hv'good
+    unfold goodPush at hgood'
+    rw [hWo] at hgood'
+    simp only [Bool.and_eq_true, Bool.not_eq_eq_eq_not, Bool.not_true] at hgood'
+    have hnoY2 : sp.holdsAt (S1.next.setF v' 1).f sp.loser = false := by rw [hf2]; exact hgood'.1
+    refine ⟨⟨by simp [hT1]; rfl, fun w => by simp [hq1], fun w => Or.inl (by simp [hq1]),
+      by simp [hR1], by simp [hR1], by simp [htlY1], by simp [htg1],
+      sp.home_terms HP (fun w => by simp [hq1]) (by simp [htlY1]) hnoY2⟩,
+      fun w => by simp [hq1], by simp [htlX1], fun w hw => ?_, hnoY2, ?_, ?_⟩
+    · rw [hf2] at hw ⊢
+      unfold upd at hw ⊢
+      by_cases h1 : w = v'
+      · subst h1; simp [hv'p]
+      · simp only [h1, ↓reduceIte] at hw ⊢; exact hf1 w hw
+    · rw [hf2]
+      intro w hw
+      have := List.all_eq_true.mp hgood'.2 w hw
+      simpa using this
+    · rw [hf2]
+      exact hreach v' hv'mem hv'good
+  · have := zerosN_push hmono2 hv'f (by simp) _ hv'nc
+    dsimp only
+    omega
+
 /-- **The loser pushes in the push phase.** If that makes a term of the winner's hold, the
     strategy attacks the first such term, whose plan then needs `L - 1` moves (the attack's
     invariant, with `BlockOK` from the encoding's `StartOK`); otherwise it makes a good push, and
@@ -1021,67 +1099,22 @@ theorem push_reply (H : sp.Hyp) (HP : sp.HypP) {Reach : (Nat → Nat) → Prop}
   cases hX : sp.holdsAt S1.f sp.winner with
   | false =>
     -- no term of the winner's holds: it makes a good push
-    have hnone : (sp.termIdx sp.winner).find?
-        (fun jj => (sp.termPlan S1 sp.winner jj).map (·.r) == some sp.L) = none := by
-      rw [List.find?_eq_none]
-      intro jj hjj
-      simp only [termIdx, List.mem_range] at hjj
-      cases hpl : sp.termPlan S1 sp.winner jj with
-      | none => simp
-      | some pl =>
-        have := (sp.termPlan_home HP hjj (fun v => hq1 v _) (fun v => hshut1 v _) hfle1 htlX1).2 pl
-          hpl (sp.not_holds hX hjj)
-        simp; omega
-    rw [hnone] at hsig
-    simp only at hsig
     have hg3 : sp.g3wins sp.nc S1.f sp.winner = true := by
       rcases hP.g3 u hupush with h | h
       · rw [hf1, h] at hX; cases hX
       · rw [hf1]; exact h
-    obtain ⟨v, hv, hgood⟩ := sp.g3wins_good hg3
-    obtain ⟨v', hv'⟩ : ∃ v', (sp.pushes S1.f sp.winner).find? (sp.goodPush S1.f sp.winner) = some v' :=
-      Option.isSome_iff_exists.mp (List.find?_isSome.mpr ⟨v, hv, hgood⟩)
-    have hv'mem := List.mem_of_find?_eq_some hv'
-    have hv'good := List.find?_some hv'
-    rw [hv'] at hsig
-    obtain ⟨hv'nc, hv'o, hv'p, hv'f⟩ := sp.mem_pushes.mp hv'mem
-    have hmem := sp.set_mem hv'nc (by rw [hT1]; exact hv'o) hv'p hv'f
-    obtain ⟨m, hm⟩ := Option.isSome_iff_exists.mp
-      (sp.find_moves_isSome (p := fun k => k == Kind.set v') hmem (by simp))
-    obtain ⟨hmv2, hk2⟩ := sp.find_moves (p := fun k => k == Kind.set v') hm
-    obtain ⟨k2, S2⟩ := m
-    simp only [beq_iff_eq] at hk2; subst hk2
-    have hmono2 : ∀ w, S1.f w ≤ S2.f w := sp.mv_f_mono hmv2
-    obtain ⟨rfl, -, -, -, -⟩ := sp.set_inv hmv2
-    refine ⟨_, hsig.trans hm, Or.inl ⟨?_, ?_⟩⟩
-    · have hf2 : (S1.next.setF v' 1).f = upd (upd S.f u) v' := by rw [upd_f, hf1]
-      have hgood' := hv'good
-      unfold goodPush at hgood'
-      rw [hf1, hWo] at hgood'
-      simp only [Bool.and_eq_true, Bool.not_eq_eq_eq_not, Bool.not_true] at hgood'
-      have hnoY2 : sp.holdsAt (S1.next.setF v' 1).f sp.loser = false := by rw [hf2]; exact hgood'.1
-      refine ⟨⟨by simp [hT1]; rfl, fun w => by simp [hq1], fun w => Or.inl (by simp [hq1]),
-        by simp [hR1], by simp [hR1], by simp [htlY1], by simp [htg1],
-        sp.home_terms HP (fun w => by simp [hq1]) (by simp [htlY1]) hnoY2⟩,
-        fun w => by simp [hq1], by simp [htlX1], fun w hw => ?_, hnoY2, ?_, ?_⟩
-      · rw [hf2] at hw ⊢
-        unfold upd at hw ⊢
-        by_cases h1 : w = v'
-        · subst h1; simp [hv'p]
-        · simp only [h1, ↓reduceIte] at hw ⊢
-          by_cases h2 : w = u
-          · subst h2; simp [hp]
-          · simp only [h2, ↓reduceIte] at hw ⊢; exact hP.f1 w hw
-      · rw [hf2]
-        intro w hw
-        have := List.all_eq_true.mp hgood'.2 w hw
-        simpa using this
-      · rw [hf2]
-        exact hreach S.f u v' hP.reach hupush (by rw [← hf1]; exact hX) (by rw [← hf1]; exact hv'mem)
-          (by rw [← hf1]; exact hv'good)
-    · have := zerosN_push hmono2 hv'f (by simp) _ hv'nc
-      dsimp only
-      omega
+    have hf1' : ∀ v, S1.f v ≠ 0 → S1.f v = 1 ∧ sp.pushable v = true := by
+      intro v hv
+      rw [hf1] at hv ⊢
+      unfold upd at hv ⊢
+      by_cases h1 : v = u
+      · subst h1; simp [hp]
+      · simp only [h1, ↓reduceIte] at hv ⊢; exact hP.f1 v hv
+    obtain ⟨m, hm, hP2, hz2⟩ := sp.winner_push H HP hT1 hq1 hR1 htlX1 htlY1 htg1 hf1' hX hg3
+      (fun v hv hgood => by
+        rw [hf1] at hv hgood ⊢
+        exact hreach S.f u v hP.reach hupush (by rw [← hf1]; exact hX) hv hgood)
+    exact ⟨m, hm, Or.inl ⟨hP2, by omega⟩⟩
   | true =>
     -- a term of the winner's holds: it attacks the first one that needs exactly `L` moves
     obtain ⟨j0, hj0, hall⟩ := sp.holdsAt_iff.mp hX
