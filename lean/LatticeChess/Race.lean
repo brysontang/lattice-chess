@@ -18,6 +18,12 @@
   carries nothing and blocks nothing, and picks its clause as its queen arrives; the loser may wait
   and step back as often as it likes once a queen has left home, and its queens on their clause
   islands count for every clause of their literal.
+
+  The loser's queens may also cross over on their clause islands, one move, and then fill any one
+  literal of any term (the script's `--foreign`): on the board a queen can change corridors there,
+  stepping across beside a through-crossing (one move more than arriving) or going on up the
+  clause file to another island and along that literal's diagonal (two). Without this move the
+  race would give the loser less than the board does.
 -/
 
 namespace LatticeChess.Race
@@ -50,12 +56,15 @@ inductive Exit
 
 /-- A queen: at home, taken, on its controller's clock square, or on its route with the exit it
     left by, the sign it carries, the moves it has made and needs, and the clause it arrived at.
-    `none` once arrived (`p = n`) is the loser's queen, which counts for every clause. -/
+    `none` once arrived (`p = n`) is the loser's queen, which counts for every clause. `across`: a
+    queen of the loser's that has crossed over from her clause island, and fills any one literal
+    of any term. -/
 inductive Queen
   | home
   | dead
   | onE
   | route (x : Exit) (g : Bool) (p n : Nat) (j : Option Nat)
+  | across
   deriving DecidableEq, Repr, Inhabited
 
 /-- The race game of a spec: controllers `0 … nc - 1`, each with an owner, a pawn that can be pushed
@@ -116,6 +125,7 @@ inductive Kind
   | set (i : Nat)
   | back (i : Nat)
   | wait
+  | cross (i : Nat)
   deriving DecidableEq, Repr, Inhabited
 
 /-! ## Positions -/
@@ -193,9 +203,19 @@ def exposed (S : State) (i : Nat) : Bool :=
 /-- Some queen has left home. -/
 def out (S : State) : Bool := sp.ctrls.any fun i => S.q i .W != .home || S.q i .B != .home
 
-/-- Some term of side `s` has every literal's queen arrived at it. -/
+/-- Side `s`'s queens that have crossed over. -/
+def acrossCount (S : State) (s : Side) : Nat := (sp.ctrls.filter fun i => S.q i s == .across).length
+
+/-- The literals of term `j` of side `s` whose own queen has not arrived at it. -/
+def missing (S : State) (s : Side) (j : Nat) : List (Nat × Bool) :=
+  (sp.termAt s j).filter fun (v, g) => !arrivedAt (S.q v s) j g
+
+/-- Some term of side `s` has every literal's queen arrived at it, or (the loser's) every literal
+    but as many as its queens across, which fill them. -/
 def complete (S : State) (s : Side) : Bool :=
-  (sp.termIdx s).any fun j => (sp.termAt s j).all fun (v, g) => arrivedAt (S.q v s) j g
+  (sp.termIdx s).any (fun j => (sp.termAt s j).all fun (v, g) => arrivedAt (S.q v s) j g) ||
+    (s == sp.loser &&
+      (sp.termIdx s).any fun j => decide ((sp.missing S s j).length ≤ sp.acrossCount S s))
 
 /-- Term `j` is live for `s`: each literal is carried by `s`'s queen, or is true with the queen at
     home and free to leave. -/
@@ -264,7 +284,11 @@ def moves (S : State) : List (Kind × State) :=
           [(.back i, N.setQ i s (if p = 1 then .home else .route x g (p - 1) n j))]
         else []
       | _ => []
-    onward ++ pxq ++ qxe ++ clock ++ launches ++ push ++ back
+    let cross : List (Kind × State) :=
+      match q with
+      | .route _ _ p n none => if s = sp.loser ∧ p = n then [(.cross i, N.setQ i s .across)] else []
+      | _ => []
+    onward ++ pxq ++ qxe ++ clock ++ launches ++ push ++ back ++ cross
   let waits : List (Kind × State) := if s = sp.loser && sp.out S then [(.wait, N)] else []
   ticks ++ altars ++ sp.ctrls.flatMap per ++ waits
 

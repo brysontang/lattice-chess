@@ -160,7 +160,7 @@ theorem noStop_after {S S1 : State} {k : Kind} (hm : sp.Mv S (k, S1)) (hT : S.tu
 /-- **A clock that nothing can take wins.** In the clock phase, whatever the loser does, it does not
     mate, and the winner's strategy mates within `r` moves, plus one for each queen of the loser's
     still on the board (each it stops on a guarded exit costs the winner a move to take). -/
-theorem clock_wins (hnd : ∀ j, ((sp.termAt sp.loser j).map Prod.fst).Nodup) :
+theorem clock_wins (hnd : ∀ j, ((sp.termAt sp.loser j).map Prod.fst).Nodup) (ht : 2 ≤ sp.t) :
     ∀ n (S : State) (r : Nat), sp.ClockInv S r → r + aliveN S sp.loser sp.nc ≤ n →
       ∀ m ∈ sp.moves S, mated m.2 = false ∧ sp.WinsIn n m.2 := by
   intro n
@@ -188,7 +188,8 @@ theorem clock_wins (hnd : ∀ j, ((sp.termAt sp.loser j).map Prod.fst).Nodup) :
     have hturn1 : S1.turn = sp.winner := by rw [sp.mv_turn hmv, hTo]
     have hneeds2 : sp.NeedsGE S S.turn (fun _ => false) 2 := by
       rw [hT]; exact NeedsGE.mono sp hI.needs (by have := hI.pos; omega)
-    obtain ⟨hnm, htl1⟩ := sp.mv_not_mated hmv hneeds2 (by rw [hT]; exact hI.tlY)
+    obtain ⟨hnm, htl1⟩ :=
+      sp.mv_not_mated hmv (by rw [hT]; exact hnd) hneeds2 (by rw [hT]; exact hI.tlY)
     rw [hT] at htl1
     refine ⟨hnm, ?_⟩
     have hroutes1 := sp.mv_routes hmv hI.routes
@@ -237,7 +238,7 @@ theorem clock_wins (hnd : ∀ j, ((sp.termAt sp.loser j).map Prod.fst).Nodup) :
           dsimp only
           have hno1 := sp.noExp_after hmv hT hI.noExp hp
           have hneeds1 : sp.NeedsGE S1 S.turn (fun _ => false) r := by
-            refine sp.needs_step hmv (by rw [hT]; exact hnd)
+            refine sp.needs_step hmv ht
               (fun i x g p n j hq => hI.routes _ _ _ _ _ _ _ hq)
               (fun i x g p n j hq hx => by rw [hTo] at hq; exact hI.xT i x g p n j hq hx)
               (sp.noStop_after hmv hT hno1) ?_

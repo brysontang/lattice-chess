@@ -96,6 +96,7 @@ theorem termPlan_eq (S : State) (s : Side) (j : Nat) :
         all_goals simp_all [exitCost]
     | dead => simp [hq, planLit, homeEntry, awayEntry]
     | onE => simp [hq, planLit, homeEntry, awayEntry]
+    | across => simp [hq, planLit, homeEntry, awayEntry]
 
 theorem filterMap_congr' {α β : Type} {f g : α → Option β} :
     ∀ {l : List α}, (∀ x ∈ l, f x = g x) → l.filterMap f = l.filterMap g
@@ -350,7 +351,7 @@ theorem on_mem {S : State} {i : Nat} {x : Exit} {g : Bool} {p n : Nat} {jj : Opt
     (Kind.on i, S.next.setQ i S.turn (.route x g (p + 1) n jj)) ∈ sp.moves S := by
   simp only [moves, List.mem_append, List.mem_flatMap, ctrls, List.mem_range]
   refine Or.inl (Or.inr ⟨i, hi, ?_⟩)
-  refine Or.inl (Or.inl (Or.inl (Or.inl (Or.inl (Or.inl ?_)))))
+  refine Or.inl (Or.inl (Or.inl (Or.inl (Or.inl (Or.inl (Or.inl ?_))))))
   simp [hq, hp, show p < n by omega]
 
 theorem arrive_mem {S : State} {i : Nat} {x : Exit} {g : Bool} {p n : Nat} {jj : Option Nat}
@@ -359,7 +360,7 @@ theorem arrive_mem {S : State} {i : Nat} {x : Exit} {g : Bool} {p n : Nat} {jj :
     (Kind.arrive i (some j), S.next.setQ i S.turn (.route x g n n (some j))) ∈ sp.moves S := by
   simp only [moves, List.mem_append, List.mem_flatMap, ctrls, List.mem_range]
   refine Or.inl (Or.inr ⟨i, hi, ?_⟩)
-  refine Or.inl (Or.inl (Or.inl (Or.inl (Or.inl (Or.inl ?_)))))
+  refine Or.inl (Or.inl (Or.inl (Or.inl (Or.inl (Or.inl (Or.inl ?_))))))
   have hl : S.turn ≠ sp.loser := by rw [hT]; simp [loser]
   simp only [hq, hp, hp', ite_true, ite_false, hl]
   exact List.mem_map.mpr ⟨j, hj, rfl⟩
@@ -371,7 +372,7 @@ theorem launch_mem {S : State} {i : Nat} {x : Exit} {g : Bool} {need : Nat} (hi 
     (Kind.launch i x g, S.next.setQ i S.turn (.route x g 1 need none)) ∈ sp.moves S := by
   simp only [moves, List.mem_append, List.mem_flatMap, ctrls, List.mem_range]
   refine Or.inl (Or.inr ⟨i, hi, ?_⟩)
-  refine Or.inl (Or.inl (Or.inr ?_))
+  refine Or.inl (Or.inl (Or.inl (Or.inr ?_)))
   have hu' : (sp.termsOf S.turn i g).isEmpty = false := by
     cases h : sp.termsOf S.turn i g with
     | nil => exact absurd h hu

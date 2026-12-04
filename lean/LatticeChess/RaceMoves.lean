@@ -110,6 +110,9 @@ inductive Mv (S : State) : Kind × State → Prop
       (hq : S.q i S.turn = .route x g p n j) (hp : p < n) (hl : S.turn = sp.loser) :
       Mv S (.back i, S.next.setQ i S.turn (if p = 1 then .home else .route x g (p - 1) n j))
   | wait (hl : S.turn = sp.loser) (ho : sp.out S = true) : Mv S (.wait, S.next)
+  | cross (i : Nat) (x : Exit) (g : Bool) (n : Nat) (hi : i < sp.nc)
+      (hq : S.q i S.turn = .route x g n n none) (hl : S.turn = sp.loser) :
+      Mv S (.cross i, S.next.setQ i S.turn .across)
 
 /-- Every move `moves` lists is one of `Mv`'s. -/
 theorem mem_moves {S : State} {m : Kind × State} (h : m ∈ sp.moves S) : sp.Mv S m := by
@@ -127,7 +130,7 @@ theorem mem_moves {S : State} {m : Kind × State} (h : m ∈ sp.moves S) : sp.Mv
       simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
       exact .altar hc.1 hc.2
     · simp at h
-  · rcases h with (((((h | h) | h) | h) | h) | h) | h
+  · rcases h with ((((((h | h) | h) | h) | h) | h) | h) | h
     · split at h
       · next x g p n j hq =>
         split at h
@@ -239,6 +242,15 @@ theorem mem_moves {S : State} {m : Kind × State} (h : m ∈ sp.moves S) : sp.Mv
           exact .back i x g p n j hi hq hc.2 hc.1
         · simp at h
       · simp at h
+    · split at h
+      · next x g p n hq =>
+        split at h
+        · next hc =>
+          simp only [List.mem_singleton] at h; subst h
+          obtain ⟨hl, rfl⟩ := hc
+          exact .cross i x g p hi hq hl
+        · simp at h
+      · simp at h
   · split at h
     · next hc =>
       simp only [List.mem_singleton] at h; subst h
@@ -281,6 +293,7 @@ theorem mv_dead_own {S S' : State} {k : Kind} (hm : sp.Mv S (k, S')) (v : Nat) :
   | clock i hi hq => by_cases hv : v = i <;> simp [hv, hq]
   | launch i x g need hi hq => by_cases hv : v = i <;> simp [hv, hq]
   | back i x g p n j hi hq hp => by_cases hv : v = i <;> (try split) <;> simp [hv, hq]
+  | cross i x g n hi hq => by_cases hv : v = i <;> simp [hv, hq]
   | _ => simp
 
 /-- The other side's queens are untouched, or taken. -/
@@ -298,6 +311,7 @@ theorem mv_q_opp {S S' : State} {k : Kind} (hm : sp.Mv S (k, S')) (v : Nat) :
   | altar => left; simp
   | set => left; simp
   | wait => left; simp
+  | cross i => left; simp
 
 /-- Pawns only go forward. -/
 theorem mv_f_mono {S S' : State} {k : Kind} (hm : sp.Mv S (k, S')) (v : Nat) : S.f v ≤ S'.f v := by
@@ -360,6 +374,10 @@ theorem mv_routes {S S' : State} {k : Kind} (hm : sp.Mv S (k, S'))
   | altar => simp only [State.setTl_q, State.next_q] at hq; exact h _ _ _ _ _ _ _ hq
   | set => simp only [State.setF_q, State.next_q] at hq; exact h _ _ _ _ _ _ _ hq
   | wait => simp only [State.next_q] at hq; exact h _ _ _ _ _ _ _ hq
+  | cross u x' g' n' hi hq' =>
+    by_cases hv : i = u ∧ s = S.turn
+    · obtain ⟨rfl, rfl⟩ := hv; simp at hq
+    · simp [hv] at hq; exact h _ _ _ _ _ _ _ hq
 
 theorem exposed_congr {S S' : State} {i : Nat}
     (hq : S'.q i (sp.owner i).opp = S.q i (sp.owner i).opp) (hf : S'.f i = S.f i) :
@@ -406,6 +424,10 @@ theorem exposed_source {S S' : State} {k : Kind} (hm : sp.Mv S (k, S'))
   | pxQ u hi hu =>
     have := hne u hu
     split at he <;> exact (key _ he (by simp) (by simp [Ne.symm this])).elim
+  | cross u x g n hi hq =>
+    by_cases hui : u = i
+    · subst hui; unfold exposed at he; rw [ho] at he; simp at he
+    · exact (key _ he (by simp [Ne.symm hui]) rfl).elim
   | set u hi hu =>
     have := hne u hu
     exact (key _ he rfl (by simp [Ne.symm this])).elim
@@ -471,7 +493,7 @@ theorem pxQ_mem {S : State} {i : Nat} (hi : i < sp.nc) (ho : sp.owner i = S.turn
       else S.next.setQ i S.turn.opp .dead) ∈ sp.moves S := by
   simp only [moves, List.mem_append, List.mem_flatMap, ctrls, List.mem_range]
   refine Or.inl (Or.inr ⟨i, hi, ?_⟩)
-  refine Or.inl (Or.inl (Or.inl (Or.inl (Or.inl (Or.inr ?_)))))
+  refine Or.inl (Or.inl (Or.inl (Or.inl (Or.inl (Or.inl (Or.inr ?_))))))
   simp [ho, he]
 
 end Spec

@@ -281,7 +281,8 @@ theorem specOf_hyp (H : QOK n φ) (ht : 2 ≤ t) : (specOf n φ t c w).Hyp := by
     · obtain ⟨tm0, ok, he, -⟩ := specOf_term H s h
       simp only [Spec.termAt]; rw [he]
       exact pad_nd ok.nd ok.le (by split <;> omega)
-  refine ⟨nd _, nd _, fun s j l hl => ?_, ht, ?_, fun v hv => ?_, fun j hj => ?_⟩
+  refine ⟨nd _, nd _, fun s j l hl => ?_, ht, ?_, fun v hv => ?_, fun j hj => ?_,
+    fun j hj => ?_⟩
   · rcases getD_cases ((specOf n φ t c w).terms s) j with h | h
     · simp only [Spec.termAt, h] at hl; cases hl
     · obtain ⟨tm0, ok, he, hm⟩ := specOf_term H s h
@@ -299,6 +300,8 @@ theorem specOf_hyp (H : QOK n φ) (ht : 2 ≤ t) : (specOf n φ t c w).Hyp := by
     have := congrArg List.length h0
     rw [pad_length ok.lenk] at this
     simp at this; omega
+  · obtain ⟨tm0, ok, he, -⟩ := specOf_term H _ (getD_mem hj)
+    simp only [Spec.termAt]; rw [he, pad_length ok.lenk]; rfl
 
 /-- **The spec of a QBF meets `HypP`.** -/
 theorem specOf_hypP (H : QOK n φ) (hc : 1 ≤ c) : (specOf n φ t c w).HypP := by

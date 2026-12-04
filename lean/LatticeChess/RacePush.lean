@@ -81,15 +81,14 @@ structure HypP : Prop where
 def TermsGE (S : State) (s : Side) (free : Nat → Bool) (m : Nat) : Prop :=
   ∀ j, j < (sp.terms s).length → ∀ c, sp.termCost S s free j = some c → m ≤ c
 
-theorem terms_step {S S' : State} {k : Kind} (hm : sp.Mv S (k, S'))
-    (hnd : ∀ j, ((sp.termAt S.turn j).map Prod.fst).Nodup)
+theorem terms_step {S S' : State} {k : Kind} (hm : sp.Mv S (k, S')) (ht : 2 ≤ sp.t)
     (hroute : ∀ i x g p n j, S.q i S.turn = .route x g p n j → n ≤ sp.t + 1)
     (hxT : ∀ i x g p n j, S.q i S.turn.opp = .route x g p n j → x = .T → 1 ≤ S.f i)
     (hstop : ∀ i x g, k = .launch i x g → ¬ sp.Guarded S.turn i (S.f i) x g)
     {free : Nat → Bool} {m : Nat} (h : sp.TermsGE S S.turn free (m + 1)) :
     sp.TermsGE S' S.turn free m := by
   intro j hj c hc
-  obtain ⟨x, hx, hle⟩ := sp.termCost_step hm hnd hroute hxT hstop j c hc
+  obtain ⟨x, hx, hle⟩ := sp.termCost_step hm ht hroute hxT hstop j c hc
   have := h j hj x hx; omega
 
 /-- A literal false at the pawns costs the detour or more from home, when no push is free. -/
@@ -108,28 +107,31 @@ theorem litCost_home {S : State} {s : Side} {free : Nat → Bool} {j : Nat} {l :
   · exact ⟨hq, h⟩
   · simp [qCost] at h
 
-/-- **A term whose queens are at home (or taken), with its altar untouched, needs `L` moves or
-    more**, and `L + 1` or more if it does not hold and no push is free. -/
+/-- **A term of a side whose queens are all at home (or taken), with its altar untouched, needs
+    `L` moves or more**, and `L + 1` or more if it does not hold and no push is free: each literal
+    costs `t` moves or more (the detour if false), by its own queen or by any crossing over. -/
 theorem termCost_home {S : State} {s : Side} {free : Nat → Bool} {j : Nat}
     (hlen : (sp.termAt s j).length = sp.k) (htl : S.tl s = sp.c)
-    (hq : ∀ l ∈ sp.termAt s j, S.q l.1 s = .home ∨ S.q l.1 s = .dead) :
+    (hq : ∀ v, S.q v s = .home ∨ S.q v s = .dead) :
     ∀ c, sp.termCost S s free j = some c →
       sp.L ≤ c ∧ (free = (fun _ => false) →
         (sp.termAt s j).all (fun l => l.2 == decide (S.f l.1 ≥ 1)) = false → sp.L + 1 ≤ c) := by
   intro c hc
-  simp only [termCost, Option.map_eq_some_iff] at hc
-  obtain ⟨b, hb, rfl⟩ := hc
-  have h1 := (costSum_ge (sp.litCost S s free j) sp.t (fun _ => true) _ (fun l hl a ha =>
-    ⟨sp.fromHome_ge (sp.litCost_home (hq l hl) ha).2, by simp⟩) b hb).1
-  rw [hlen] at h1
-  unfold L; rw [htl]
+  have h1 := (sp.termCost_ge (fun _ => true)
+    (fun l _ a ha => ⟨sp.fromHome_ge (sp.litCost_home (hq l.1) ha).2, by simp⟩)
+    (fun _ _ v a ha => ⟨by have := sp.acrossCost_home (hq v) ha; omega, by simp⟩) c hc).1
+  rw [hlen, htl] at h1
+  unfold L
   refine ⟨by omega, fun hfree hno => ?_⟩
   subst hfree
-  have h2 := (costSum_ge (sp.litCost S s (fun _ => false) j) sp.t
-    (fun l => l.2 == decide (S.f l.1 ≥ 1)) _ (fun l hl a ha => by
-      have hh := sp.litCost_home (hq l hl) ha
-      exact ⟨sp.fromHome_ge hh.2, fun hf => sp.fromHome_false hh.2 hf⟩) b hb).2 hno
-  rw [hlen] at h2
+  have h2 := (sp.termCost_ge (fun l => l.2 == decide (S.f l.1 ≥ 1))
+    (fun l _ a ha => by
+      have hh := sp.litCost_home (hq l.1) ha
+      exact ⟨sp.fromHome_ge hh.2, fun hf => sp.fromHome_false hh.2 hf⟩)
+    (fun _ _ v a ha => by
+      have := sp.acrossCost_home (hq v) ha
+      exact ⟨by omega, fun _ => this⟩) c hc).2 hno
+  rw [hlen, htl] at h2
   omega
 
 theorem termAt_eq {s : Side} {j : Nat} (hj : j < (sp.terms s).length) :
@@ -261,7 +263,7 @@ theorem set_mem {S : State} {v : Nat} (hv : v < sp.nc) (ho : sp.owner v = S.turn
     (Kind.set v, S.next.setF v 1) ∈ sp.moves S := by
   simp only [moves, List.mem_append, List.mem_flatMap, ctrls, List.mem_range]
   refine Or.inl (Or.inr ⟨v, hv, ?_⟩)
-  refine Or.inl (Or.inr ?_)
+  refine Or.inl (Or.inl (Or.inr ?_))
   simp [ho, hp, hf]
 
 theorem find_pxQ_none {S : State} (h : ∀ i, sp.owner i = S.turn → sp.exposed S i = false) :
@@ -287,12 +289,12 @@ theorem out_true {S : State} {i : Nat} {s : Side} (hi : i < sp.nc) (h : S.q i s 
   refine ⟨i, by simp [ctrls, hi], ?_⟩
   cases s <;> simp [h]
 
-/-- Nothing of side `s`'s on a route completes no term of its, if its terms are not empty. -/
-theorem complete_false {S : State} {s : Side}
+/-- Nothing of the winner's on a route completes no term of its, if its terms are not empty. -/
+theorem complete_false {S : State} {s : Side} (hs : s = sp.winner)
     (hne : ∀ j, j < (sp.terms s).length → sp.termAt s j ≠ [])
     (hq : ∀ v x g p n jj, S.q v s ≠ .route x g p n jj) : sp.complete S s = false := by
-  unfold complete
-  rw [List.any_eq_false]
+  subst hs
+  rw [sp.complete_winner, List.any_eq_false]
   intro j hj
   simp only [termIdx, List.mem_range] at hj
   rw [List.all_eq_true]
@@ -300,7 +302,7 @@ theorem complete_false {S : State} {s : Side}
   obtain ⟨⟨v, g⟩, hl⟩ := List.exists_mem_of_ne_nil _ (hne j hj)
   have := hall (v, g) hl
   simp only at this
-  cases hql : S.q v s with
+  cases hql : S.q v sp.winner with
   | route x g' p n jj => exact hq _ _ _ _ _ _ hql
   | _ => simp [arrivedAt, hql] at this
 
@@ -362,7 +364,8 @@ theorem home_needs2 (H : sp.Hyp) {S : State} (hI : sp.HomeInv S) :
   have := hI.terms j hj c hc; omega
 
 /-- At home the loser can push, send a queen out, run a clock, or wait. -/
-theorem home_moves {S S1 : State} {k : Kind} (hI : sp.HomeInv S) (hmv : sp.Mv S (k, S1)) :
+theorem home_moves (H : sp.Hyp) {S S1 : State} {k : Kind} (hI : sp.HomeInv S)
+    (hmv : sp.Mv S (k, S1)) :
     (∃ u, k = .set u) ∨ (∃ i x g, k = .launch i x g) ∨ (∃ i, k = .clock i) ∨ k = .wait := by
   have hnr : ∀ i x g p n jj, S.q i S.turn ≠ .route x g p n jj := by
     intro i x g p n jj h; rw [hI.turn] at h; rcases hI.qY i with h' | h' <;> rw [h'] at h <;> cases h
@@ -370,13 +373,15 @@ theorem home_moves {S S1 : State} {k : Kind} (hI : sp.HomeInv S) (hmv : sp.Mv S 
   | tick r hR hr => rw [hI.turn, hI.RY] at hR; cases hR
   | altar htl hc =>
     exfalso
-    obtain ⟨j, hj, hcost⟩ := sp.complete_cost (free := fun _ => false) hc
+    obtain ⟨j, hj, hcost⟩ :=
+      sp.complete_cost (free := fun _ => false) (by rw [hI.turn]; exact H.ndY) hc
     rw [hI.turn] at hj hcost
     have := hI.terms j hj _ hcost
     rw [hI.tlY] at this; unfold L at this; omega
   | on i x g p n jj hi hq hp => exact absurd hq (hnr _ _ _ _ _ _)
   | arrive i x g p n jj jj' hi hq => exact absurd hq (hnr _ _ _ _ _ _)
   | back i x g p n jj hi hq => exact absurd hq (hnr _ _ _ _ _ _)
+  | cross i x g n hi hq => exact absurd hq (hnr _ _ _ _ _ _)
   | pxQ i hi ho he =>
     exfalso
     rw [sp.exposed_false (Or.inl (by rw [ho, hI.turn, loser_opp]; exact hI.qX i))] at he; cases he
@@ -405,7 +410,7 @@ theorem clock_reply (H : sp.Hyp) {S1 : State} {n : Nat}
   have hnoR : ∀ v x g p n jj, S1.q v S1.turn ≠ .route x g p n jj := by
     intro v x g p n jj h; rw [hT, hqX] at h; cases h
   have hsig : sp.sigma S1 = sp.clockOpt S1 :=
-    sp.sigma_out hRT (sp.complete_false (by rw [hT]; exact H.ne) hnoR)
+    sp.sigma_out hRT (sp.complete_false hT (by rw [hT]; exact H.ne) hnoR)
       (sp.find_pxQ_none (by rw [hT]; exact hnoExp)) htg (sp.out_true hi hYh)
   obtain ⟨m2, hm2⟩ := sp.clockOpt_some hi hRT (by rw [hT]; exact hqX i) (by rw [hT]; exact hc)
     (by rw [hTo]; exact hYh) (by rw [hTo]; exact hYE)
@@ -413,7 +418,7 @@ theorem clock_reply (H : sp.Hyp) {S1 : State} {n : Nat}
     ⟨by simp [clockLeast, hRY], hterms⟩ htlY hnoExp hroutes
     (fun v x g p n jj h => by rw [hqX] at h; cases h) H.L2 hm2
   refine ⟨m2, by rw [hsig, hm2], Or.inr ?_⟩
-  exact sp.clock_wins H.ndY n m2.2 (sp.L - 1) hCI (by rw [hal]; exact hn)
+  exact sp.clock_wins H.ndY H.t2 n m2.2 (sp.L - 1) hCI (by rw [hal]; exact hn)
 
 theorem qxE_mem {S : State} {i : Nat} (hi : i < sp.nc) (he : S.q i S.turn.opp = .onE)
     (hR : S.R S.turn.opp = some (sp.L - 1)) (hq : S.q i S.turn = .home) :
@@ -424,7 +429,7 @@ theorem qxE_mem {S : State} {i : Nat} (hi : i < sp.nc) (he : S.q i S.turn.opp = 
       sp.moves S := by
   simp only [moves, List.mem_append, List.mem_flatMap, ctrls, List.mem_range]
   refine Or.inl (Or.inr ⟨i, hi, ?_⟩)
-  refine Or.inl (Or.inl (Or.inl (Or.inl (Or.inr ?_))))
+  refine Or.inl (Or.inl (Or.inl (Or.inl (Or.inl (Or.inr ?_)))))
   simp [he, hR, hq]
 
 /-- **The loser runs a clock from home**: the winner takes its queen on E and runs its own clock
@@ -462,7 +467,7 @@ theorem qxE_reply (H : sp.Hyp) (HP : sp.HypP) {S S1 : State} {i n : Nat} (hI : s
       · exact Or.inl h
       · exact Or.inr (Or.inl h)
   have hsig : sp.sigma S1 = sp.clockOpt S1 :=
-    sp.sigma_out hRT (sp.complete_false (by rw [hT1]; exact H.ne) hnoR)
+    sp.sigma_out hRT (sp.complete_false hT1 (by rw [hT1]; exact H.ne) hnoR)
       (sp.find_pxQ_none hnoExp1) (by rw [← hS1]; simpa using hI.tg)
       (sp.out_true (s := sp.loser) hi (by rw [hq1]; simp))
   -- the winner takes the queen on E
@@ -535,7 +540,7 @@ theorem qxE_reply (H : sp.Hyp) (HP : sp.HypP) {S S1 : State} {i n : Nat} (hI : s
       · intro v x g p n jj hv
         rw [hq2] at hv
         by_cases hvi : v = i' <;> simp [hvi, hI.qX] at hv
-    exact sp.clock_wins H.ndY n S2 (sp.L - 1) hCI (by omega)
+    exact sp.clock_wins H.ndY H.t2 n S2 (sp.L - 1) hCI (by omega)
   | _ => simp [isQxE] at hk2
 
 /-! ## The stopped phase -/
@@ -578,7 +583,7 @@ theorem capture_home (H : sp.Hyp) (HP : sp.HypP) {S S1 : State} {i : Nat} {x : E
   have hmem := sp.pxQ_mem hi (by rw [hT1]; exact ho) he
   obtain ⟨m, hm⟩ := Option.isSome_iff_exists.mp (sp.find_moves_isSome (p := isPxQ) hmem rfl)
   have hcX : sp.complete S1 S1.turn = false :=
-    sp.complete_false (by rw [hT1]; exact H.ne)
+    sp.complete_false hT1 (by rw [hT1]; exact H.ne)
       (fun v x g p n jj h' => by rw [hT1, hqX1] at h'; cases h')
   have hsig : sp.sigma S1 = some m :=
     sp.sigma_pxq (by rw [hT1, hR1, hI.RX]; simp) (by rw [hcX]; simp) hm
@@ -666,7 +671,7 @@ theorem clock_reply_home (H : sp.Hyp) (HP : sp.HypP) {S S1 : State} {k : Kind} {
     · rw [hI.qX] at h; cases h
     · rcases hI.qY i with h' | h' <;> rw [h'] at h <;> cases h
   have hterms1 : sp.TermsGE S1 sp.loser (fun _ => false) sp.L := by
-    have := sp.terms_step hmv (by rw [hT]; exact H.ndY)
+    have := sp.terms_step hmv H.t2
       (fun i x g p n jj h => absurd h (hnoR _ _ _ _ _ _ _))
       (fun i x g p n jj h => absurd h (hnoR _ _ _ _ _ _ _)) hstop (m := sp.L)
       (by rw [hT]; exact hI.terms)
@@ -714,9 +719,10 @@ theorem stopped_wins (H : sp.Hyp) (HP : sp.HypP) : ∀ n (S : State), sp.StopInv
     have hmv := sp.mem_moves hm
     have hI := hS.home
     have hT := hI.turn
-    refine ⟨(sp.mv_not_mated hmv (sp.home_needs2 H hI) (by rw [hT, hI.tlY]; exact HP.c1)).1, ?_⟩
+    refine ⟨(sp.mv_not_mated hmv (by rw [hT]; exact H.ndY) (sp.home_needs2 H hI)
+      (by rw [hT, hI.tlY]; exact HP.c1)).1, ?_⟩
     obtain ⟨i0, hi0, hd0, hc0⟩ := hS.dead
-    rcases sp.home_moves hI hmv with ⟨u, rfl⟩ | ⟨i, x, g, rfl⟩ | ⟨i, rfl⟩ | rfl
+    rcases sp.home_moves H hI hmv with ⟨u, rfl⟩ | ⟨i, x, g, rfl⟩ | ⟨i, rfl⟩ | rfl
     · obtain ⟨rfl, -, -, -, -⟩ := sp.set_inv hmv
       exact sp.clock_reply_home H HP hI hmv (Or.inl ⟨u, rfl⟩)
         ⟨i0, hi0, by simp [hd0], by simp [hd0], hc0⟩ hn
@@ -755,7 +761,7 @@ theorem home_terms (HP : sp.HypP) {S : State} (hq : ∀ v, S.q v sp.loser = .hom
     (htl : S.tl sp.loser = sp.c) (hno : sp.holdsAt S.f sp.loser = false) :
     sp.TermsGE S sp.loser (fun _ => false) (sp.L + 1) := by
   intro j hj c hc
-  exact (sp.termCost_home (HP.len _ j hj) htl (fun l _ => Or.inl (hq l.1)) c hc).2 rfl
+  exact (sp.termCost_home (HP.len _ j hj) htl (fun v => Or.inl (hq v)) c hc).2 rfl
     (sp.not_holds hno hj)
 
 /-! ## What the encoding gives at the start of an attack -/
@@ -842,23 +848,25 @@ theorem fromHome_other {S : State} {s : Side} {free : Nat → Bool} {v : Nat} {g
     more, whatever pushes are free. -/
 theorem termCost_home_other {S : State} {s : Side} {free : Nat → Bool} {j : Nat}
     (hlen : (sp.termAt s j).length = sp.k) (htl : S.tl s = sp.c)
-    (hq : ∀ l ∈ sp.termAt s j, S.q l.1 s = .home ∨ S.q l.1 s = .dead)
+    (hq : ∀ v, S.q v s = .home ∨ S.q v s = .dead)
     {v : Nat} {g : Bool} (hv : (v, g) ∈ sp.termAt s j) (ho : sp.owner v ≠ s)
     (hf : (g == decide (S.f v ≥ 1)) = false) :
     ∀ c, sp.termCost S s free j = some c → sp.L + 1 ≤ c := by
   intro c hc
-  simp only [termCost, Option.map_eq_some_iff] at hc
-  obtain ⟨b, hb, rfl⟩ := hc
-  have h2 := (costSum_ge (sp.litCost S s free j) sp.t
-    (fun l => decide (sp.owner l.1 = s) || (l.2 == decide (S.f l.1 ≥ 1))) _ (fun l hl a ha => by
-      have hh := sp.litCost_home (hq l hl) ha
+  have h2 := (sp.termCost_ge
+    (fun l => decide (sp.owner l.1 = s) || (l.2 == decide (S.f l.1 ≥ 1)))
+    (fun l _ a ha => by
+      have hh := sp.litCost_home (hq l.1) ha
       refine ⟨sp.fromHome_ge hh.2, fun hP => ?_⟩
       simp only [Bool.or_eq_false_iff, decide_eq_false_iff_not] at hP
-      exact sp.fromHome_other hh.2 hP.1 hP.2) b hb).2 (by
+      exact sp.fromHome_other hh.2 hP.1 hP.2)
+    (fun _ _ u a ha => by
+      have := sp.acrossCost_home (hq u) ha
+      exact ⟨by omega, fun _ => this⟩) c hc).2 (by
         rw [List.all_eq_false]
         exact ⟨(v, g), hv, by simp [ho, hf]⟩)
-  rw [hlen] at h2
-  unfold L; rw [htl]; omega
+  rw [hlen, htl] at h2
+  unfold L; omega
 
 theorem homeExit_true_ne_F {S : State} {s : Side} {v : Nat} {x : Exit}
     (h : sp.homeExit S s v true = some x) : x ≠ .F := by
@@ -941,19 +949,20 @@ theorem blockOK_start (H : sp.Hyp) (HP : sp.HypP) {S1 S2 : State} {j : Nat} {pl 
       exact sp.homeExit_true_ne_F hlx
     · cases hv
   · rcases hbp with ⟨h1, h2⟩ | hb
-    · refine Or.inl ⟨fun v hv ho hp => ?_, fun jY hjY c hc => ?_, fun jY g hg hjY c hc => ?_⟩
+    · refine Or.inl ⟨fun v hv ho hp => ?_, fun jY hjY c hc => ?_, fun jY g hg hjY c hc => ?_,
+        fun v => Or.inl (by rw [hq2]; simp [hYX]), by rw [htl2]; exact htlY⟩
       · unfold freeT at hv
         simp only [Bool.and_eq_true, List.contains_iff_mem, beq_iff_eq] at hv
         rw [hf2]; exact h1 v hv.1 ho hp
       · exact (sp.termCost_home (HP.len _ jY hjY) (by rw [htl2]; exact htlY)
-          (fun l0 _ => Or.inl (by rw [hq2]; simp [hYX])) c hc).1
+          (fun v => Or.inl (by rw [hq2]; simp [hYX])) c hc).1
       · exact (sp.termCost_home (HP.len _ jY hjY) (by rw [htl2]; exact htlY)
-          (fun l0 _ => Or.inl (by rw [hq2]; simp [hYX])) c hc).2 rfl
+          (fun v => Or.inl (by rw [hq2]; simp [hYX])) c hc).2 rfl
           (by rw [hf2]; exact h2 jY g hjY hg)
     · refine Or.inr (fun jY hjY c hc => ?_)
       obtain ⟨v, g, hv, ho, hfv⟩ := hb jY hjY
       exact sp.termCost_home_other (HP.len _ jY hjY) (by rw [htl2]; exact htlY)
-        (fun l0 _ => Or.inl (by rw [hq2]; simp [hYX])) hv ho (by rw [hf2]; exact hfv) c hc
+        (fun v => Or.inl (by rw [hq2]; simp [hYX])) hv ho (by rw [hf2]; exact hfv) c hc
 
 /-- **The winner's good push**: at its turn, every queen at home, no term of its holding and its
     G₃ game won, the strategy pushes a pawn that wins the G₃ game, and the push phase goes on. -/
@@ -976,7 +985,7 @@ theorem winner_push (H : sp.Hyp) (HP : sp.HypP) {Reach : (Nat → Nat) → Prop}
   have hnoR1 : ∀ v x g p n jj, S1.q v S1.turn ≠ .route x g p n jj := by
     intro v x g p n jj h; rw [hq1] at h; cases h
   have hsig := sp.sigma_home (S := S1) (by rw [hR1])
-    (sp.complete_false (by rw [hT1]; exact H.ne) hnoR1)
+    (sp.complete_false hT1 (by rw [hT1]; exact H.ne) hnoR1)
     (sp.find_pxQ_none (fun i _ => sp.exposed_false (Or.inl (hq1 _ _)))) htg1 (sp.out_false hq1)
   rw [hT1] at hsig
   have hnone : (sp.termIdx sp.winner).find?
@@ -1091,7 +1100,7 @@ theorem push_reply (H : sp.Hyp) (HP : sp.HypP) {Reach : (Nat → Nat) → Prop}
   have hnoR1 : ∀ v x g p n jj, S1.q v S1.turn ≠ .route x g p n jj := by
     intro v x g p n jj h; rw [hq1] at h; cases h
   have hsig := sp.sigma_home (S := S1) (by rw [hR1])
-    (sp.complete_false (by rw [hT1]; exact H.ne) hnoR1)
+    (sp.complete_false hT1 (by rw [hT1]; exact H.ne) hnoR1)
     (sp.find_pxQ_none (fun i _ => sp.exposed_false (Or.inl (hq1 _ _)))) htg1 (sp.out_false hq1)
   rw [hT1] at hsig
   have hzu : zerosN S1 sp.nc + 1 ≤ zerosN S sp.nc :=
@@ -1218,7 +1227,7 @@ theorem push_reply (H : sp.Hyp) (HP : sp.HypP) {Reach : (Nat → Nat) → Prop}
       · rw [hr2']
         refine ⟨by simp [clockLeast, hR2, hR1], fun jY hjY c hc => ?_⟩
         exact (sp.termCost_home (HP.len _ jY hjY) (by rw [htl2, htlY1])
-          (fun l' _ => Or.inl (by rw [hq2]; simp [hYX])) c hc).1
+          (fun v => Or.inl (by rw [hq2]; simp [hYX])) c hc).1
       · rw [hiX, hWo, hq2]; simp [hYX]
       · by_cases hil : i = l.v
         · subst hil
@@ -1275,9 +1284,10 @@ theorem push_wins (H : sp.Hyp) (HP : sp.HypP) {Reach : (Nat → Nat) → Prop}
     have hI := hP.home
     have hT := hI.turn
     have hL := H.L2
-    refine ⟨(sp.mv_not_mated hmv (sp.home_needs2 H hI) (by rw [hT, hI.tlY]; exact HP.c1)).1, ?_⟩
+    refine ⟨(sp.mv_not_mated hmv (by rw [hT]; exact H.ndY) (sp.home_needs2 H hI)
+      (by rw [hT, hI.tlY]; exact HP.c1)).1, ?_⟩
     have halN : aliveN S sp.loser sp.nc ≤ sp.nc := aliveN_le_k _ _ _
-    rcases sp.home_moves hI hmv with ⟨u, rfl⟩ | ⟨i, x, g, rfl⟩ | ⟨i, rfl⟩ | rfl
+    rcases sp.home_moves H hI hmv with ⟨u, rfl⟩ | ⟨i, x, g, rfl⟩ | ⟨i, rfl⟩ | rfl
     · obtain ⟨hS1, hu, ho, hp, hf⟩ := sp.set_inv hmv
       have hupush : u ∈ sp.pushes S.f sp.loser := sp.mem_pushes.mpr ⟨hu, by rw [ho, hT], hp, hf⟩
       obtain ⟨m2, hsig, hcase⟩ := sp.push_reply H HP hreach hstart hP hmv

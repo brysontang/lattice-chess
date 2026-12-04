@@ -8,6 +8,9 @@
  * For each instance built from a QBF it first writes the QBF, from which Lean rebuilds the spec
  * (`specOf` in lean/LatticeChess/RaceSpec.lean) and compares it with the script's.
  *
+ * The game is played with crossing over (gamerace.mjs --foreign), as Lean's always is: the loser's
+ * queens arrived at their clause islands may change corridors.
+ *
  * For the tiny instance, every QBF with one variable a side, the two-round and four-literal QBFs,
  * and a few random ones, it plays the winner's strategy against random moves of the other side's
  * from the start to mate, and writes each position on the way once: its moves, each with the
@@ -47,7 +50,7 @@ const qbfLine = ({ n, phi }) =>
 
 let total = 0;
 for (const { qbf, spec, winner, t = 2, c = 1 } of instances) {
-  const G = raceGame(spec, { t, c, winner });
+  const G = raceGame(spec, { t, c, winner, foreign: true });
   const X = winner === 'w' ? 0 : 1;
   const L = G.lean;
   if (qbf) console.log(qbfLine(qbf));

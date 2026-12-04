@@ -28,6 +28,7 @@ def tokQ : Queen → String
   | .home => "H"
   | .dead => "D"
   | .onE => "E"
+  | .across => "C"
   | .route x g p n j =>
     s!"{exitChar x}{bit g}.{p}.{n}" ++
       (if p < n then "" else match j with | some j => s!"@{j}" | none => "@*")
@@ -56,6 +57,7 @@ def kindStr : Kind → String
   | .launch i x g => s!"launch.{i}.{exitChar x}.{bit g}"
   | .set i => s!"set.{i}"
   | .back i => s!"back.{i}"
+  | .cross i => s!"across.{i}"
   | .wait => "wait"
 
 def parseSide (s : String) : Option Side :=
@@ -130,6 +132,7 @@ def parseQueen (s : String) : Option Queen :=
   if s = "H" then some .home
   else if s = "D" then some .dead
   else if s = "E" then some .onE
+  else if s = "C" then some .across
   else do
     let (body, j) ← match s.splitOn "@" with
       | [b] => some (b, none)
