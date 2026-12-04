@@ -1,5 +1,5 @@
 name = "lattice-chess"
-defaultTargets = ["LatticeChess", "crosscheck", "racecheck"]
+defaultTargets = ["LatticeChess", "crosscheck", "racecheck", "boardcheck"]
 
 [[lean_lib]]
 name = "LatticeChess"
@@ -12,3 +12,7 @@ root = "Crosscheck"
 [[lean_exe]]
 name = "racecheck"
 root = "RaceCheck"
+
+[[lean_exe]]
+name = "boardcheck"
+root = "BoardCheck"

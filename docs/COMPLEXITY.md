@@ -309,7 +309,7 @@ Done so far:
 - the one-way switch, open in 4 moves and shut forever, on every board size (`Switch.lean`, `SwitchForever.lean`);
 - a padding theorem that carries any gadget passing local checks to every larger board (`Frame.lean`);
 - forced wins of quadratic length, with and without the fifty-move rule (`KnightSnake.lean`, §7).
-- for the construction of [`PSPACE-PLAN.md`](PSPACE-PLAN.md), which replaces F–L's: its whole game as races, won by the QBF's side for every QBF with an explicit strategy (`RaceQBF.lean`), and carried over to any board that realizes those races, under the fifty-move rule too (`RaceBoard.lean`).
+- for the construction of [`PSPACE-PLAN.md`](PSPACE-PLAN.md), which replaces F–L's: its whole game as races, won by the QBF's side for every QBF with an explicit strategy (`RaceQBF.lean`), and carried over to any board that realizes those races, under the fifty-move rule too (`RaceBoard.lean`); and the board of every QBF, built in Lean as the script builds it (`Instance.lean`, tested square by square against the script).
 
 A complete machine-checked result would additionally need:
 

@@ -16,6 +16,7 @@
     "crosscheck": "node scripts/export-crosscheck.mjs | (cd lean && lake exe crosscheck)",
     "crosscheck:quick": "node scripts/export-crosscheck.mjs --quick | (cd lean && lake exe crosscheck)",
     "racecheck": "node scripts/gadgets/export-racecheck.mjs | (cd lean && lake exe racecheck)",
+    "boardcheck": "node scripts/gadgets/export-boardcheck.mjs | (cd lean && lake exe boardcheck)",
     "figures": "node scripts/figures.mjs"
   }
 }
