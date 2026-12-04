@@ -380,7 +380,19 @@ export function raceGame(spec, { t = 2, c = 5, winner = null, back = [1, 1], pas
         if (a) phases.a++;
         if (b) phases.b++;
         if (!a && !b) return fail(`${C[i].name} can be shut in, for no reason the argument gives`);
+        // as the Lean proof states it (RaceAttack.lean): (a) with each term of Y's that names the
+        // queen's variable at all needing L + 1; X has a clock there, no queen out by eF, Y no clock
+        const a2 = !freeAny && Ys.every(j => termLeast(S, Y, j) >= (terms[Y][j].some(([v]) => v === i) ? L + 1 : L));
+        if (!a2 && !b) return fail(`${C[i].name} can be shut in, and neither (a) as stated in Lean nor (b) holds`);
+        if (!clockOK[i][X]) return fail(`${C[i].name} can be shut in, and X has no clock there`);
+        if (S.q.some(p => typeof p[X] !== 'string' && p[X].x === 'F')) return fail('X has a queen out by eF while one can be shut in');
+        if (S.R[Y] >= 0) return fail('Y has a clock while a queen of X\'s can be shut in');
       }
+      // the rest of the Lean proof's invariant: no queen of Y's is out where X's target has a queen
+      // at home, X has no queen on E or taken, and no queen stands on a guarded exit
+      if (T.home.some(l => typeof S.q[l.v][Y] !== 'string')) return fail('a queen of Y\'s is out where X\'s target has one at home');
+      if (S.q.some(p => p[X] === 'E' || p[X] === 'D')) return fail('X has a queen on E or taken');
+      if (C.some((_, v) => exposed(S, v))) return fail('a queen stands on a guarded exit');
       return;
     }
     if (S.q.every(([a, b]) => a === 'H' && b === 'H')) {
