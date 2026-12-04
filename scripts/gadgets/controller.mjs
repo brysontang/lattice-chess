@@ -33,28 +33,55 @@ export const P0 = [5, 5], P1 = [5, 6], ET = [6, 6], EF = [6, 7], HOME = [6, 8];
 
 const key = ([x, y]) => `${x},${y}`;
 
-/** The board with some squares changed: `over` maps "x,y" to a piece letter or '.'. */
+/**
+ * The board with some squares changed: `over` maps "x,y" to a piece letter or '.'. A board from
+ * `track` stays tracked: the result carries its differences from the same board.
+ */
 export function variant(rows, over) {
   const N = rows.length;
   // only the rows that change are rebuilt: the others stay the same strings, which keeps big boards
   // cheap to copy and lets fastboard.mjs see at once which rows differ from a board it knows
-  const out = rows.slice(), edit = new Map();
+  const out = rows.slice(), ref = rows.ref, diff = ref ? new Map(rows.diff) : null;
   for (const [k, v] of Object.entries(over)) {
     const [x, y] = k.split(',').map(Number);
     const r = N - 1 - y;
-    if (!edit.has(r)) edit.set(r, [...rows[r]]);
-    edit.get(r)[x] = v;
+    out[r] = out[r].slice(0, x) + v + out[r].slice(x + 1);
+    if (diff) {
+      if (ref[r][x] === v) diff.delete(y * N + x);
+      else diff.set(y * N + x, v);
+    }
   }
-  for (const [r, cells] of edit) out[r] = cells.join('');
+  if (ref) Object.assign(out, { ref, diff });
   return out;
 }
 
-/** Sorted legal moves of the side to move, as "Pa,b-c,d" / "Pa,bxc,d". */
-export function legal(rows, turn) {
+/**
+ * A copy of `rows` that keeps, through `variant`, its differences from `rows`: on a big board a
+ * search can then key its positions by those alone (`diffId` in altar.mjs) and the fast engine
+ * loads them without comparing rows.
+ */
+export function track(rows) {
+  if (rows.ref) return rows;
+  return Object.assign(rows.slice(), { ref: rows, diff: new Map() });
+}
+
+/**
+ * Sorted legal moves of the side to move, as "Pa,b-c,d" / "Pa,bxc,d"; with `keep`, only those it
+ * accepts (the fast engine then tests only those for leaving the king in check).
+ */
+export function legal(rows, turn, keep = null) {
   const N = rows.length;
   const g = load(rows, turn, { scratch: true });
   const sq = (i) => `${i % N},${Math.floor(i / N)}`;
-  return g.generateLegalMoves().map(m => `${m.piece.code}${sq(m.from)}${m.captured ? 'x' : '-'}${sq(m.to)}`).sort();
+  const name = (m) => `${m.piece.code}${sq(m.from)}${m.captured ? 'x' : '-'}${sq(m.to)}`;
+  if (!keep) return g.generateLegalMoves().map(name).sort();
+  if (typeof g.isLegal !== 'function') return g.generateLegalMoves().map(name).filter(keep).sort();
+  const out = [];
+  for (const m of g.generatePseudoLegalMoves()) {
+    const s = name(m);
+    if (keep(s) && g.isLegal(m)) out.push(s);
+  }
+  return out.sort();
 }
 
 const S1 = { [key(P0)]: '.', [key(P1)]: 'P' };

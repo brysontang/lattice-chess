@@ -38,7 +38,7 @@
 import { pathToFileURL } from 'node:url';
 import { CONTROLLER_CLOCK_ROWS, clockLeg, clockWatchers, exploreClock } from './clock.mjs';
 import { blackRoute, whiteRoute, nextFile, clockRouteBoard, controllerWindow } from './clockroute.mjs';
-import { CONTROLLER_PARTED_LAYOUT, CONTROLLER_V_LEGS, CONTROLLER_CFILE_LEG, checkControllerV, checkMerged, runStops, legal, variant } from './controller.mjs';
+import { CONTROLLER_PARTED_LAYOUT, CONTROLLER_V_LEGS, CONTROLLER_CFILE_LEG, checkControllerV, checkMerged, runStops, legal, variant, track } from './controller.mjs';
 import { buildGrid, checkGrid, checkCorridors, cleanCapture, queenDistance } from './crossing.mjs';
 import { ISLAND_GATE, checkRoute } from './entry.mjs';
 import { CDG_CORNER } from './cdg.mjs';
@@ -858,8 +858,17 @@ export function playLine(I, { sets, recapture = true }, F = frames(I)) {
   // the altar to mate, in the attack's frame: the fewest moves that force mate against every
   // defence there. The defender's other pieces (its clock queen, and the queens and pawns the
   // play has freed in the controllers) stand far from this clause and only move away from it, so
-  // their moves count as passes, which the search tries anyway
-  const view = () => (f === 'b' ? rows : flipRows(rows));
+  // their moves count as passes, which the search tries anyway. From here on the board keeps its
+  // differences from the board now (`track`), and so does the attack's frame, which the searches
+  // then key and load by those alone
+  const r0 = rows, v0 = f === 'b' ? r0 : flipRows(r0);
+  rows = track(rows);
+  const view = () => {
+    if (f === 'b') return rows;
+    const over = {};
+    for (const [i, c] of rows.diff) { const x = i % N; over[key(x, N - 1 - (i - x) / N)] = swap(c); }
+    return variant(track(v0), over);
+  };
   const path = new Set([S.A[term], ...S.exit[term], S.Z[term], S.J[term]]);
   const onlyMv = (r, mv) => { const m = parse(mv); return m.to === S.A[term] || (path.has(m.from) && path.has(m.to)); };
   const [jx, jy] = sqOf(S.J[term]);
@@ -869,7 +878,7 @@ export function playLine(I, { sets, recapture = true }, F = frames(I)) {
   const ignore = (m) => !here(parse(m).from);
   // counted as the race counts it (`forcesPasses`): the defender's moves elsewhere, its clock's,
   // are what the altar allows it, d + 2 of them for d delay pieces
-  const memo = new Map(), id = diffId(view()), nd = DELAY[S.k];
+  const memo = new Map(), id = diffId(v0), nd = DELAY[S.k];
   let mate = false, left = nd + 2;
   for (let cap = S.terms[term].length + nd + 2; cap > 0; cap--) {
     const best = left < 0 ? null : passesMove(view(), done, left, cap, { only: onlyMv, ignore, memo, id });

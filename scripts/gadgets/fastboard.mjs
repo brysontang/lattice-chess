@@ -127,13 +127,20 @@ export function fastLoad(rows, turn = 'w', { scratch = false } = {}) {
   const N = rows.length;
   const list = bases.get(N) ?? [];
   let best = null, same = -1;
-  for (const b of list) {
-    let s = 0;
-    for (let r = 0; r < N; r++) if (rows[r] === b.rows[r]) s++;
-    if (s > same) { best = b; same = s; }
+  // a tracked board (`track` in controller.mjs) is its board's base plus its differences
+  const tracked = rows.ref && rows.diff ? rows.ref : null;
+  if (tracked) {
+    best = list.find(b => b.rows === tracked) ?? null;
+    if (best) same = N;
+  } else {
+    for (const b of list) {
+      let s = 0;
+      for (let r = 0; r < N; r++) if (rows[r] === b.rows[r]) s++;
+      if (s > same) { best = b; same = s; }
+    }
   }
   if (!best || same < N / 2) {
-    best = new Base(rows);
+    best = new Base(tracked ?? rows);
     list.unshift(best);
     if (list.length > 4) list.pop();
     bases.set(N, list);
@@ -150,7 +157,15 @@ export function fastLoad(rows, turn = 'w', { scratch = false } = {}) {
   }
   const count = best.count.slice();
   const changed = new Set();
-  for (let r = 0; r < N; r++) {
+  if (tracked) {
+    for (const [i, ch] of rows.diff) {
+      const v = charValue(ch);
+      if (sq[i]) count[sq[i]]--;
+      if (v) count[v] = (count[v] ?? 0) + 1;
+      sq[i] = v;
+      changed.add(i);
+    }
+  } else for (let r = 0; r < N; r++) {
     const row = rows[r], brow = best.rows[r];
     if (row === brow) continue;
     const y = N - 1 - r;
@@ -328,14 +343,16 @@ export class FastGame {
   }
 
   generateLegalMoves(onlyFromIdx = -1) {
-    const color = this.turn, legal = [];
-    for (const m of this.generatePseudoLegalMoves(color, onlyFromIdx)) {
-      const u = this.makeMoveFast(m);
-      const bad = this.isInCheck(color);
-      this.unmakeMoveFast(m, u);
-      if (!bad) legal.push(m);
-    }
-    return legal;
+    return this.generatePseudoLegalMoves(this.turn, onlyFromIdx).filter(m => this.isLegal(m));
+  }
+
+  /** Whether the pseudo-legal move `m` of the side to move leaves its king unattacked. */
+  isLegal(m) {
+    const color = this.turn;
+    const u = this.makeMoveFast(m);
+    const bad = this.isInCheck(color);
+    this.unmakeMoveFast(m, u);
+    return !bad;
   }
 
   /** Whether (tx, ty) is attacked by `by`, as the engine's isSquareAttacked (also off the board). */

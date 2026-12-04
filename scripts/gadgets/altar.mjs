@@ -14,7 +14,7 @@
  *   stops it for ever, against every Black move, sacrifices included (`explore` and `solve`).
  */
 import { pathToFileURL } from 'node:url';
-import { legal, variant } from './controller.mjs';
+import { legal, variant, track } from './controller.mjs';
 import { cleanCapture } from './crossing.mjs';
 
 const key = ([x, y]) => `${x},${y}`;
@@ -118,10 +118,19 @@ export function forces(rows, goal, k, { only = () => true, memo = new Map(), ign
   return win;
 }
 
-/** A position's key for a search's memo: the squares where it differs from `ref`. */
+/**
+ * A position's key for a search's memo: the squares where it differs from `ref`, read off its
+ * differences when it is tracked from `ref` (`track` in controller.mjs).
+ */
 export const diffId = (ref) => (rows) => {
+  const N = rows.length;
+  if (rows.ref && rows.ref === (ref.ref ?? ref)) {
+    const out = [];
+    for (const [i, c] of rows.diff) { const x = i % N; out.push([N - 1 - (i - x) / N, x, c]); }
+    return out.sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(([r, x, c]) => `${x},${r}${c}`).join(' ');
+  }
   const out = [];
-  for (let r = 0; r < rows.length; r++) if (rows[r] !== ref[r]) for (let x = 0; x < rows.length; x++) if (rows[r][x] !== ref[r][x]) out.push(`${x},${r}${rows[r][x]}`);
+  for (let r = 0; r < N; r++) if (rows[r] !== ref[r]) for (let x = 0; x < N; x++) if (rows[r][x] !== ref[r][x]) out.push(`${x},${r}${rows[r][x]}`);
   return out.join(' ');
 };
 
@@ -134,6 +143,7 @@ export const diffId = (ref) => (rows) => {
  * Black a capture changes nothing.
  */
 export function forcesPasses(rows, goal, passes, cap, { only = () => true, memo = new Map(), ignore = () => false, id: idOf = (r) => r.join('/') } = {}) {
+  rows = track(rows);
   if (goal(rows)) return true;
   if (cap === 0) return false;
   // a win within some cap holds within any larger one, a loss within any smaller one: the memo
@@ -144,14 +154,14 @@ export function forcesPasses(rows, goal, passes, cap, { only = () => true, memo 
   if (cap <= known.lose) return false;
   const opts = { only, memo, ignore, id: idOf };
   let win = false;
-  const moves = legal(rows, 'b').filter(mv => only(rows, mv));
+  const moves = legal(rows, 'b', mv => only(rows, mv));
   moves.sort((a, b) => Number(b.includes('x')) - Number(a.includes('x')));
   for (const mv of moves) {
     const r1 = apply(rows, mv);
     if (goal(r1)) { win = true; break; }
     // White may always pass, which needs a pass to spare and a move of Black's after it
     if (cap === 1 || passes === 0 || !forcesPasses(r1, goal, passes - 1, cap - 1, opts)) continue;
-    if (legal(r1, 'w').filter(w => !ignore(w)).every(w => forcesPasses(apply(r1, w), goal, passes, cap - 1, opts))) { win = true; break; }
+    if (legal(r1, 'w', w => !ignore(w)).every(w => forcesPasses(apply(r1, w), goal, passes, cap - 1, opts))) { win = true; break; }
   }
   const k2 = memo.get(id) ?? { win: Infinity, lose: 0 };
   if (win) k2.win = Math.min(k2.win, cap); else k2.lose = Math.max(k2.lose, cap);
@@ -163,13 +173,14 @@ export function forcesPasses(rows, goal, passes, cap, { only = () => true, memo 
 export function passesMove(rows, goal, passes, cap, opts = {}) {
   const { only = () => true, ignore = () => false } = opts;
   const o = { ...opts, memo: opts.memo ?? new Map() };
-  const moves = legal(rows, 'b').filter(mv => only(rows, mv));
+  rows = track(rows);
+  const moves = legal(rows, 'b', mv => only(rows, mv));
   for (let p = 0; p <= passes; p++) {
     for (const mv of moves) {
       const r1 = apply(rows, mv);
       if (goal(r1)) return mv;
       if (p === 0 || cap === 1) continue;
-      if (forcesPasses(r1, goal, p - 1, cap - 1, o) && legal(r1, 'w').filter(w => !ignore(w)).every(w => forcesPasses(apply(r1, w), goal, p, cap - 1, o))) return mv;
+      if (forcesPasses(r1, goal, p - 1, cap - 1, o) && legal(r1, 'w', w => !ignore(w)).every(w => forcesPasses(apply(r1, w), goal, p, cap - 1, o))) return mv;
     }
   }
   return null;
