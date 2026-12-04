@@ -131,15 +131,39 @@ theorem seamRow_right0 {G : Grid} (hN : 8 ≤ G.N) {x o : Int}
   repeat' split
   all_goals omega
 
+theorem alBs_diag : ∀ q ∈ alBs, q.2 = -q.1 - 1 ∧ -5 ≤ q.1 ∧ q.1 ≤ -1 := by decide
+
+/-- Where an altar paints nothing: off its patch, off its exit and the bishops under it (the
+    squares themselves), and off its turn with the pawn under it. -/
+theorem altG_none' {P : Plan} {x y f : Int}
+    (h1 : f + 3 < x ∨ x < f - 6 ∨ f + P.dA + 4 < y ∨ y < f + P.dA - 4)
+    (h2 : ¬ (1 ≤ f - x ∧ f - x ≤ 6 ∧
+      (y - (f + P.dA) = f - x ∨ y - (f + P.dA) = f - x - 1)))
+    (h3 : f - 3 < x ∨ x < f - 8 ∨ y < f + P.dA + 3 ∨ f + P.dA + 13 < y) :
+    altG P x y (f, alBs.map fun q => (f + q.1, f + P.dA + q.2)) = none := by
+  have hb : (alBs.map fun q => (f + q.1, f + P.dA + q.2)).contains (x, y) = false := by
+    cases hc : (alBs.map fun q => (f + q.1, f + P.dA + q.2)).contains (x, y)
+    · rfl
+    · obtain ⟨q, hq, he⟩ := List.mem_map.mp (List.contains_iff_mem.mp hc)
+      have := alBs_diag q hq
+      simp only [Prod.ext_iff] at he
+      omega
+  unfold altG
+  simp only
+  rw [Patch.cell_box turnP_box (by omega), ite_eq_right (by omega),
+    Patch.cell_box (altarK_box P) (by omega), hb, ite_eq_right Bool.false_ne_true,
+    ite_eq_right (show ¬(1 ≤ f - x ∧ f - x ≤ 6 ∧ y - (f + P.dA) = f - x) by omega)]
+  rfl
+
 namespace Lay
 
 variable {P : Plan} {N : Int} (L : Lay P N)
 
 include L in
-/-- Where no altar paints: off each one's patch, exit and turn (`altG_none`). -/
+/-- Where no altar paints: off each one's patch, exit and turn (`altG_none'`). -/
 theorem altar_none' {x y : Int}
     (h : ∀ f ∈ P.file, (f + 3 < x ∨ x < f - 6 ∨ f + P.dA + 4 < y ∨ y < f + P.dA - 4) ∧
-      (f - 1 < x ∨ x < f - 6 ∨ y < f + P.dA ∨ f + P.dA + 6 < y) ∧
+      ¬ (1 ≤ f - x ∧ f - x ≤ 6 ∧ (y - (f + P.dA) = f - x ∨ y - (f + P.dA) = f - x - 1)) ∧
       (f - 3 < x ∨ x < f - 8 ∨ y < f + P.dA + 3 ∨ f + P.dA + 13 < y)) :
     P.altarLayer (mkHalf N P).bs x y = none := by
   rw [L.bs_eq, altarLayer_eq_fold]
@@ -149,7 +173,7 @@ theorem altar_none' {x y : Int}
   rw [hz, List.mem_map] at hfb
   obtain ⟨f, hf, rfl⟩ := hfb
   obtain ⟨h1, h2, h3⟩ := h f hf
-  rw [altG_none h1 h2 h3]
+  rw [altG_none' h1 h2 h3]
   rfl
 
 include L in
@@ -230,7 +254,7 @@ theorem bandcap {x y : Int}
 structure Far (x y : Int) : Prop where
   king : 3 < (x - P.kx).natAbs ∨ 3 < (y - (P.kx + P.ocdg)).natAbs
   altar : ∀ f ∈ P.file, (f + 3 < x ∨ x < f - 6 ∨ f + P.dA + 4 < y ∨ y < f + P.dA - 4) ∧
-      (f - 1 < x ∨ x < f - 6 ∨ y < f + P.dA ∨ f + P.dA + 6 < y) ∧
+      ¬ (1 ≤ f - x ∧ f - x ≤ 6 ∧ (y - (f + P.dA) = f - x ∨ y - (f + P.dA) = f - x - 1)) ∧
       (f - 3 < x ∨ x < f - 8 ∨ y < f + P.dA + 3 ∨ f + P.dA + 13 < y)
   cap : ∀ i, i ≤ L.R → (3 < (x - L.rx i).natAbs ∨
       3 < (y - (L.rx i + (P.top - 21 * (i : Int)))).natAbs) ∧
