@@ -183,6 +183,7 @@ structure Lay (P : Plan) (N : Int) where
   zx49 : zx = 49 ∨ zx = 55
   clock : ∀ cl ∈ P.clocks, ∃ c : Nat, cl.x = 66 * (c : Int) + zx
   file : ∀ fx : Int, fx ∈ P.file ↔ ∃ j : Nat, j < m ∧ fx = c1 + 12 * (j : Int)
+  fileEq : P.file = (List.range m).map fun (j : Nat) => c1 + 12 * (j : Int)
   c1mod : c1 % 6 = 1
   c1route : rx R + 12 ≤ c1
   c1clock : ∀ cl ∈ P.clocks, cl.x + 12 ≤ c1
@@ -303,7 +304,7 @@ theorem lay_exists (hh : HalfOK n φ s Y0 N)
     sorted := hs,
     rxc := fun i hi => by obtain ⟨c, -, h⟩ := hc i hi; exact ⟨c, h⟩,
     zx49 := by rcases hk with h | h <;> rw [h] <;> decide,
-    clock := fun cl hcl => ?_, file := fun fx => ?_, c1mod := hf1.1,
+    clock := fun cl hcl => ?_, file := fun fx => ?_, fileEq := hfile, c1mod := hf1.1,
     c1route := by have := hf1.2.2.1 rR hrR; omega, c1clock := hf1.2.2.2, m1 := hm,
     kx := ?_, turn := rfl, cisl := fun q hq => ?_, dA := hdA, ocdg := hoc,
     bot := by omega, shape := planSide_shape _ _ _ _ N hR, Ntop := htop,
