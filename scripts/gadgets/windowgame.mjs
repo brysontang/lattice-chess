@@ -19,22 +19,32 @@
  * taken in the race (`dead`), which the strategy never moves. The options bring the model nearer
  * the board:
  * - area: the loser's queen is her square in the window, her sign open until she leaves it along
- *   a line, and her clock her square on its line;
+ *   a line, and her clock her square on its line. She shuts the other queen in where she sees its
+ *   exit on the board as it stands, and C also anywhere in Black's region above the exits, which
+ *   she reaches once set by p0 and the shared diagonal (the race counts her as on p0);
  * - settled: once the loser's queen has left the window or been taken, the pair is in R, but for a
  *   winner's queen that a capture has displaced (`displaced`): it must still play the strategy's
  *   moves from where it stands, with `loose` by any move that leaves it as near the race's next
- *   square as the race has it;
+ *   square as the race has it (`anySquare`: any queen of the winner's, displaced or not). A piece
+ *   of the loser's that can then take the winner's queen fails the pair: a trade of queens, which
+ *   the race does not have (the flip pawn's `pxQ` aside);
  * - answer: where the loser threatens the winner's queen, the strategy answers at once, by one of
  *   its race moves or by taking her;
  * - turns: while the winner's clock ticks in the window, the strategy ticks at every move of its
  *   own, and while its clock runs elsewhere it plays here only pxQ (Race.lean `sigma`);
+ * - walls: the loser's moves by pieces other than her queen and the flip pawn are counted, not
+ *   followed (they are the walls' own analysis);
+ * - escape (a row): a queen of the loser's that takes a wall piece on that row or below plays on;
+ *   above it, or without the option, the move is counted and the pair taken as is;
+ * - lurk (squares): the strategy starts no clock here while the loser's queen stands on one;
  * - local: the same fixed point from the start outwards, expanding only the pairs that show it.
  *
  * Where the start falls out of R, the race lacks a move of the loser's, and `simulate` gives the
  * line that shows it (`explain`) and the pairs where it fails first.
  *
  *   node scripts/gadgets/windowgame.mjs [--winner=w|b] [--fix="11,9p"] [--all] [--area]
- *     [--settled] [--displaced] [--loose] [--answer] [--turns] [--local] [--detour] [--wait]
+ *     [--settled] [--displaced] [--loose] [--anySquare] [--answer] [--turns] [--walls]
+ *     [--escape=13] [--lurk="13,11 13,12"] [--local] [--detour] [--wait]
  *
  * `--all` is all of area, settled, loose, answer, turns and local.
  */
@@ -126,7 +136,38 @@ function seen(rows, target) {
 // eT), C sees eT. The flip pawn: 0 on p0, 1 pushed (on p1, or on eF once it took there), 2 on eT
 // (it took a queen there while unset); 3, 4 and 5 once the loser's queen has taken it from there.
 const isSet = (f) => f === 1 || f === 2 || f === 4 || f === 5;
+// the squares a queen reaches from `from` on `rows`, stopping only on empty squares and never on
+// or through `avoid`
+function reach(rows, from, avoid) {
+  const seenSq = new Set([from]), todo = [from];
+  while (todo.length) {
+    const [x, y] = sq(todo.pop());
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+      for (let a = x + dx, b = y + dy; a >= 0 && a < N && b >= 0 && b < N; a += dx, b += dy) {
+        const k = key(a, b);
+        if (rows[N - 1 - b][a] !== '.' || avoid.has(k)) break;
+        if (!seenSq.has(k)) { seenSq.add(k); todo.push(k); }
+      }
+    }
+  }
+  return seenSq;
+}
+// Black's region: the squares above the exits, which C reaches once set by p0 and the shared
+// diagonal past eT. C there is in the way of Q's routes, and the race counts her as on her exit
+// (P1.1), which shuts Q in
+const EXITS = new Set(['12,12', '12,13']);
+function blackRegion(W) {
+  const rows = variant(W, { '11,11': '.', '11,12': 'P', '11,10': '.' });
+  return reach(rows, '13,13', EXITS);
+}
+// the same on the board as it stands (`rows`), with the loser's queen on `at`: Q shuts C in where
+// she sees p0, and C shuts Q in where she sees eT or stands in Black's region
+function shutOnBoard(rows, s, at) {
+  if (s === 'w') return sees(rows, at, '11,11');
+  return sees(rows, at, '12,12') || reach(variant(rows, { [at]: '.' }), '13,13', EXITS).has(at);
+}
 function areaShut(W) {
+  const region = blackRegion(W);
   return {
     w: {
       1: seen(variant(W, { '11,11': '.', '11,12': 'P', '12,8': '.' }), '11,11'),
@@ -134,7 +175,7 @@ function areaShut(W) {
       4: seen(variant(W, { '11,11': '.', '12,8': '.' }), '11,11'),
       5: seen(variant(W, { '11,11': '.', '12,8': '.' }), '11,11'),
     },
-    b: { 1: seen(variant(W, { '11,11': '.', '11,12': 'P', '11,10': '.' }), '12,12'), 2: new Set() },
+    b: { 1: new Set([...seen(variant(W, { '11,11': '.', '11,12': 'P', '11,10': '.' }), '12,12'), ...region]), 2: new Set() },
   };
 }
 /** The flip pawn's state on the board, or null once it has been taken. */
@@ -181,10 +222,10 @@ function nextStation(s, q) {
 }
 
 /** Side s's queen is shut in (Race.lean `shut`). */
-function shut(r, s, ctx) {
+function shut(r, s, ctx, rows) {
   if (!isSet(r.f)) return false;
   const o = r[opp(s)];
-  if (o[0] === 'A') return ctx.shut[s][r.f].has(o.slice(1));
+  if (o[0] === 'A') return rows && ctx.onBoard ? ctx.onBoard(rows, s, o.slice(1)) : ctx.shut[s][r.f].has(o.slice(1));
   if (!isRoute(o)) return false;
   const { xg, p } = routeParts(o);
   if (p === 'B') return false;
@@ -206,7 +247,7 @@ const rkey = (r) => `${r.f}${r.w}/${r.b}/${r.lc ? 1 : 0}${r.wc ? 1 : 0}${r.t ? '
  * Side s's moves in the race at r that change this controller, as [kind, r'] (Race.lean `per`).
  * ctx: { winner, detour } (detour: the late v while unset, `F1`).
  */
-export function raceMoves(r, s, ctx) {
+export function raceMoves(r, s, ctx, rows) {
   const out = [], q = r[s], o = r[opp(s)];
   const loser = s !== ctx.winner;
   // in the area model the loser's queen moves as the board has it (see `simulate`): here she only
@@ -232,8 +273,10 @@ export function raceMoves(r, s, ctx) {
     const r2 = { ...r, [opp(s)]: 'x', [s]: clockElsewhere ? 'EZ' : 'E0' };
     out.push(['qxE', r2]);
   }
-  if (q === 'h' && !clockElsewhere && !isE(o) && o !== 'A13,8' && (loser || o !== 'h')) out.push(['clock', mine('E0')]);
-  if (q === 'h' && !shut(r, s, ctx)) {
+  // (`lurk`: squares of the loser's queen from which she kills a clock started now)
+  const lurks = !loser && o[0] === 'A' && ctx.lurk?.has(o.slice(1));
+  if (q === 'h' && !clockElsewhere && !isE(o) && o !== 'A13,8' && (loser || o !== 'h') && !lurks) out.push(['clock', mine('E0')]);
+  if (q === 'h' && !shut(r, s, ctx, rows)) {
     if (s === 'w') { if (isSet(r.f)) out.push(['launch', mine('P1.1')]); }
     else if (r.f === 0) {
       out.push(['launch', mine('F0.1')]);
@@ -341,15 +384,33 @@ function consistent(b, r, winner, displaced = false, area = false) {
  * seenFromBeyond }: `ok` whether the start is in R, `first` the pairs that fell out, nearest the
  * start first, and why, `explain(id)` a line of play from pair `id` to where it fails.
  */
-export function simulate({ winner = 'w', detour = false, wait = false, constant = false, fix = {}, max = 2000000, settled = false, displaced = false, loose = false, answer = false, area = false, local = false, turns = false, walls = false, ext = [], log = () => {} } = {}) {
+export function simulate({ winner = 'w', detour = false, wait = false, constant = false, fix = {}, max = 2000000, settled = false, displaced = false, loose = false, answer = false, area = false, local = false, turns = false, walls = false, anySquare = false, escape = 0, lurk = [], ext = [], log = () => {} } = {}) {
   displaced ||= loose;
   const loser = opp(winner);
   const W0 = startWindow({ constant, fix });
-  const ctx = { winner, detour, area, turns, ext: new Set(ext), shut: areaShut(W0) };
-  // turns: the winner's clock in the window is ticked at every move of the winner's (Race.lean
-  // `sigma`), so between two ticks the loser makes one move, here or elsewhere: `t` marks the
-  // winner to move
-  const ticking = (r) => turns && running(r[winner]) && r[winner] !== 'EB';
+  const ctx = { winner, detour, area, turns, ext: new Set(ext), shut: areaShut(W0), lurk: new Set(lurk) };
+  // in the area model the loser's queen shuts the other in by where she stands on the board as it
+  // stands (`shutOnBoard`), which is the start window's (`areaShut`) until a wall piece is taken
+  if (area) {
+    const memo = new WeakMap();
+    ctx.onBoard = (rows, s, at) => {
+      let m = memo.get(rows);
+      if (!m) memo.set(rows, (m = new Map()));
+      if (!m.has(s + at)) m.set(s + at, shutOnBoard(rows, s, at));
+      return m.get(s + at);
+    };
+  }
+  // turns: the strategy moves its queen here at every move of its own while that queen runs: a
+  // clock in the window, which it ticks (Race.lean `sigma`), or a route past its exit, or an exit
+  // the loser's push has left guarded (`nextKind`: a queen pauses only on her exit, and then runs
+  // to her target). So between two of those moves the loser makes one, here or elsewhere: `t`
+  // marks the winner to move
+  const runsOn = (q) => {
+    if (!isRoute(q)) return false;
+    const { p } = routeParts(q);
+    return p !== 'B' && +p >= 2;
+  };
+  const ticking = (r) => turns && ((running(r[winner]) && r[winner] !== 'EB') || runsOn(r[winner]) || (winner === 'b' && exposed(r)));
   const loserMoved = (r1) => (ticking(r1) ? { ...r1, t: 1 } : r1);
   const winnerMoved = (r2) => (r2.t ? { ...r2, t: 0 } : r2);
   const b0 = { rows: W0, ref: W0, gone: { w: null, b: null } };
@@ -406,6 +467,11 @@ export function simulate({ winner = 'w', detour = false, wait = false, constant 
     for (let [a, c] = [x + ray.d[0], y + ray.d[1]]; a >= 0 && a < N && c >= 0 && c < N; a += ray.d[0], c += ray.d[1]) if (b.rows[N - 1 - c][a] !== '.') return false;
     return true;
   };
+  // side s guards square `at` of board `bk`: a piece of side s would take an enemy piece there
+  const guarded = (bk, at, s) => {
+    const rows = variant(boards.get(bk).rows, { [at]: s === 'w' ? 'q' : 'Q' });
+    return legal(rows, s).some(x => x.endsWith(`x${at}`));
+  };
   // the area model's moves of the loser's queen, to where the board has put her (`to`): within the
   // window, home, or out of it along a line
   const areaMoves = (r, to) => {
@@ -441,19 +507,21 @@ export function simulate({ winner = 'w', detour = false, wait = false, constant 
     const b = boards.get(bk), moves = movesOf(bk, winner), img = image(r, r2, winner, b);
     const out = img && moves.includes(img) ? [img] : [];
     const from = queenAt(b, winner);
-    // only a queen that a capture has displaced plays loose
-    if (!loose || kind === 'set' || kind === 'pxQ' || kind === 'qxE' || !from || from.startsWith('gone:') || from === squareOf(r[winner], winner)) return out;
+    // a queen that a capture has displaced plays loose, and with `anySquare` every queen: the race
+    // keeps her by how far she is from her next station
+    if (!loose || kind === 'set' || kind === 'pxQ' || kind === 'qxE' || !from || from.startsWith('gone:') || (!anySquare && from === squareOf(r[winner], winner))) return out;
     const target = squareOf(r2[winner], winner);
     for (const m of moves) {
       if (m === img) continue;
       if (m.startsWith('L')) { if (m.slice(1).split(':')[0] === from && `gone:${m.split(':')[1]}` === target) out.push(m); continue; }
-      if (!m.startsWith(`Q${from}`)) continue;
+      // (quiet moves only: taking a wall piece is no way of keeping to the route)
+      if (!m.startsWith(`Q${from}-`)) continue;
       const d = m.slice(m.search(/[-x]/) + 1), b2 = boards.get(succ(bk, m));
       if (equiv(b2.rows, d, r2[winner])) out.push(m);
     }
     return out;
   };
-  const winOpts = (r, bk, depth) => raceMoves(r, winner, ctx).map(([kind, r2]) => {
+  const winOpts = (r, bk, depth) => raceMoves(r, winner, ctx, boards.get(bk).rows).map(([kind, r2]) => {
     const ms = realize(r, r2, kind, bk);
     return [`${kind} ${ms[0] ?? image(r, r2, winner, boards.get(bk)) ?? '?'}`, Int32Array.from(ms.map(m => add(succ(bk, m), winnerMoved(r2), depth + 1)).filter(o => o >= 0))];
   });
@@ -470,8 +538,15 @@ export function simulate({ winner = 'w', detour = false, wait = false, constant 
     if (settled) {
       const b = boards.get(bk), lq = queenAt(b, loser);
       if (!lq || lq.startsWith('gone:')) {
-        const home = sameSpot(queenAt(b, winner), squareOf(r[winner], winner)) || r[winner] === 'x';
-        Object.assign(P, { lose: [], win: home ? [] : winOpts(r, bk, depth), flag: [] });
+        const wq = queenAt(b, winner);
+        const home = sameSpot(wq, squareOf(r[winner], winner)) || r[winner] === 'x';
+        // (but the loser's other pieces may still take the winner's queen, as a pawn takes back
+        // a queen that has taken hers: a trade, which the race does not have)
+        // (the flip pawn's capture on the exit it guards is the race's own `pxQ`)
+        const hits = wq && !wq.startsWith('gone:') && r[winner] !== 'x' ? movesOf(bk, loser).filter(x => x.endsWith(`x${wq}`)) : [];
+        const pxQ = (x) => loser === 'w' && exposed(r) && x[0] === 'P' && FLIP.has(x.slice(1, x.search(/[-x]/)));
+        const lose = hits.map(x => [x, Int32Array.from(pxQ(x) ? [add(succ(bk, x), { ...r, b: 'x', f: r.f === 0 ? 2 : r.f }, depth + 1)].filter(o => o >= 0) : [])]);
+        Object.assign(P, { lose, win: home ? [] : winOpts(r, bk, depth), flag: [] });
         return;
       }
     }
@@ -483,6 +558,11 @@ export function simulate({ winner = 'w', detour = false, wait = false, constant 
       return;
     }
     if (ticking(r) && r.t) { Object.assign(P, { lose: [], win: winOpts(r, bk, depth), flag: [] }); return; }
+    // the winner's clock elsewhere: the loser kills it at once (qxE there), which leaves this
+    // window as it was, or it ticks to mate, and the strategy never moves here again but for pxQ
+    // (with the loser's queens tracked by their squares, a queen of the winner's she takes here
+    // is one the race never moves again)
+    if (turns && settled && r.wc) { Object.assign(P, { lose: [], win: [], flag: [] }); return; }
     const lose = [];
     for (const m of movesOf(bk, loser)) {
       if (walls && isWall(bk, m)) { wallMoves.set(m, (wallMoves.get(m) ?? 0) + 1); continue; }
@@ -499,30 +579,38 @@ export function simulate({ winner = 'w', detour = false, wait = false, constant 
           if (!a.endsWith(`x${to}`)) continue;
           const b2 = succ(b1, a);
           opts.push(add(b2, took(r), depth + 1));
-          for (const r1 of after) for (const [, r2] of raceMoves(took(r1), winner, ctx)) if (image(took(r1), r2, winner, boards.get(b1)) === a) opts.push(add(b2, winnerMoved(r2), depth + 1));
+          for (const r1 of after) for (const [, r2] of raceMoves(took(r1), winner, ctx, boards.get(b1).rows)) if (image(took(r1), r2, winner, boards.get(b1)) === a) opts.push(add(b2, winnerMoved(r2), depth + 1));
         }
       }
       // the winner's clock queen beyond the window takes her where she steps onto its line with the
       // way clear: with settled pairs, answer enough (counted)
-      if (settled && beyondSees(boards.get(b1))) { seenFromBeyond.set(m, (seenFromBeyond.get(m) ?? 0) + 1); continue; }
+      // (unless a piece of the loser's takes back there: a trade, which the race does not have, and
+      // she in turn sees the clock queen down the line)
+      // (where a piece of the loser's takes back there, only another piece of the winner's taking
+      // her at once answers it)
+      if (settled && beyondSees(boards.get(b1))) {
+        if (!guarded(b1, queenAt(boards.get(b1), loser), loser)) { seenFromBeyond.set(m, (seenFromBeyond.get(m) ?? 0) + 1); continue; }
+        lose.push([m, Int32Array.from(opts.filter(o => o >= 0 && !queenAt(boards.get(pairs[o].bk), loser)))]);
+        continue;
+      }
       // with settled pairs, taking the loser's queen at once is answer enough
       const done = settled && opts.some(o => o >= 0 && !queenAt(boards.get(pairs[o].bk), loser));
       // settled: a queen of the loser's that takes a wall piece and stays has escaped; noted, and
       // taken as is
-      if (!done && settled && m[0] === 'Q' && m.includes('x') && !KEY.has(to)) {
+      if (!done && settled && m[0] === 'Q' && m.includes('x') && !KEY.has(to) && !(escape && sq(to)[1] <= escape)) {
         escapes.set(m, (escapes.get(m) ?? 0) + 1);
         continue;
       }
       const after = [...raceMoves(r, loser, ctx).map(([, r1]) => took(r1)), ...(waits(r) ? [took(r)] : []), ...(area ? areaMoves(r, queenAt(boards.get(b1), loser)).map(took) : [])];
-      // `answer`: where the loser now threatens the winner's queen (other than by the race's qxE),
-      // the strategy answers at once: by one of its race moves, or the capture above
+      // `answer`: where the loser now threatens the winner's queen, the strategy answers at once: by
+      // one of its race moves, or the capture above. Where the race itself has the capture (qxE, or
+      // the flip pawn's pxQ), the strategy may also leave it to the race
       const wq = queenAt(boards.get(b1), winner);
-      // (the race's own captures, qxE and the flip pawn's pxQ, need no answer)
       const raceCapture = (x) => (x.startsWith(`Q${HOME[loser]}`) && wq === '13,8' && r[winner] === 'E0') || (x[0] === 'P' && FLIP.has(x.slice(1, x.search(/[-x]/))));
-      const threat = answer && wq && !wq.startsWith('gone:') && movesOf(b1, loser).some(x => x.endsWith(`x${wq}`) && !raceCapture(x));
-      if (threat) { for (const r1 of after) for (const [kind, r2] of raceMoves(r1, winner, ctx)) for (const a of realize(r1, r2, kind, b1)) opts.push(add(succ(b1, a), winnerMoved(r2), depth + 1)); }
+      const threats = answer && wq && !wq.startsWith('gone:') ? movesOf(b1, loser).filter(x => x.endsWith(`x${wq}`)) : [];
+      if (threats.length) for (const r1 of after) for (const [kind, r2] of raceMoves(r1, winner, ctx, boards.get(b1).rows)) for (const a of realize(r1, r2, kind, b1)) opts.push(add(succ(b1, a), winnerMoved(r2), depth + 1));
       // (the local search tries the capture first and these only if it fails)
-      else if (!done || local) for (const r1 of after) opts.push(add(b1, loserMoved(r1), depth + 1));
+      if (threats.every(raceCapture) && (!done || local)) for (const r1 of after) opts.push(add(b1, loserMoved(r1), depth + 1));
       lose.push([m, Int32Array.from(opts.filter(o => o >= 0))]);
     }
     // while the winner's clock ticks here, the winner has just moved, and the loser may move
@@ -651,7 +739,8 @@ export function simulate({ winner = 'w', detour = false, wait = false, constant 
     }
     return out.length ? out : [`(loser's queen ${lq})`];
   };
-  return { inR, pairs, size, expanded, start, ok: !!inR[start], first, boards: boards.size, escapes, seenFromBeyond, wallMoves, explain };
+  const board = (id) => boards.get(pairs[id].bk);
+  return { inR, pairs, size, expanded, start, ok: !!inR[start], first, boards: boards.size, board, escapes, seenFromBeyond, wallMoves, explain };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
@@ -661,7 +750,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const flag = (k) => all && ['area', 'settled', 'loose', 'answer', 'turns', 'local'].includes(k) || process.argv.includes(`--${k}`);
   // --fix="11,9p 12,10." : squares changed from the reference window, each with its new piece
   const fix = Object.fromEntries(arg('fix', '').split(' ').filter(Boolean).map(t => [t.slice(0, -1), t.slice(-1)]));
-  const opts = Object.fromEntries(['area', 'settled', 'displaced', 'loose', 'answer', 'turns', 'local', 'walls', 'detour', 'wait'].map(k => [k, flag(k)]));
+  const opts = Object.fromEntries(['area', 'settled', 'displaced', 'loose', 'answer', 'turns', 'local', 'walls', 'anySquare', 'detour', 'wait'].map(k => [k, flag(k)]));
+  // --escape=13 : explore the escapes onto rows 13 and below (the controller's), not cut them
+  opts.escape = +arg('escape', 0);
+  // --lurk="13,11 13,12" : squares of the loser's queen where the strategy starts no clock here
+  opts.lurk = arg('lurk', '').split(' ').filter(Boolean);
   for (const winner of arg('winner', 'w,b').split(',')) {
     const t = Date.now();
     let res;
