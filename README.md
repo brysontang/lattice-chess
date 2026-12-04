@@ -49,6 +49,12 @@ node scripts/gadgets/instance.mjs --qbf=two --check=all --fight
 # The whole game as races, for every QBF with one variable a side: its winner beats every deviation
 node --max-old-space-size=9000 scripts/gadgets/gamerace.mjs --all
 
+# The winner's explicit strategy against every deviation: the tiny instance, the small QBFs, random ones
+# (--audit also checks the count of moves behind it at each of the other side's turns)
+node scripts/gadgets/gamerace.mjs --strategy --audit
+node scripts/gadgets/gamerace.mjs --all --strategy
+node --max-old-space-size=4000 scripts/gadgets/gamerace.mjs --random=100 --strategy --audit
+
 # Print 8x8 calibration, N=5..24 rosters, and scale-invariance ratios
 npm run analyze
 

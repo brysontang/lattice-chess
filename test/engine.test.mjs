@@ -19,6 +19,7 @@ import { clockRouteBoard, checkClockRoutes, controllerWindow } from '../scripts/
 import { buildClockMate, buildWhiteClockMate, checkClockMate } from '../scripts/gadgets/clockmate.mjs';
 import { reach, blocking, cOnEntry, chaseEntry } from '../scripts/gadgets/backlash.mjs';
 import { attackWins, checkTermRace, cases as termRaceCases } from '../scripts/gadgets/termrace.mjs';
+import { raceGame, qbfValue, smallQBFs } from '../scripts/gadgets/gamerace.mjs';
 import { check as checkSegments } from '../scripts/gadgets/segment.mjs';
 import { check as checkCrossings, checkCrossing, buildBoundary, switchDistances, CROSSINGS, buildGrid, checkGrid, checkCorridors, stepsAcross } from '../scripts/gadgets/crossing.mjs';
 import { ALTAR, checkAltar } from '../scripts/gadgets/altar.mjs';
@@ -490,6 +491,28 @@ test('PSPACE plan: the race of one attack — true terms win, false and three-se
   // and a clause with two of Black's literals still loses to blocking (`node
   // scripts/gadgets/termrace.mjs` also lets the clock queens wait)
   assert.deepEqual([...checkTermRace([2, 3, 4], { k: 4, c: 5 })], []);
+});
+
+test('PSPACE plan: the whole game as races — the winner\'s explicit strategy beats every deviation', () => {
+  // gamerace.mjs `strategy`, against every move of the other side's (docs/PSPACE-PLAN.md, item 9),
+  // and the argument's count at each of the other side's turns (`--audit`)
+  const race = (spec, qbf, opts = {}) => {
+    const winner = qbfValue(qbf) ? 'w' : 'b', G = raceGame(spec, { t: 2, c: 1, winner, audit: true, ...opts });
+    return { G, X: winner === 'w' ? 0 : 1 };
+  };
+  const beats = (spec, qbf, opts) => {
+    const { G, X } = race(spec, qbf, opts), won = G.beats(G.start(), X), { checked, failed } = G.stats().audited;
+    return won && checked > 0 && failed === 0;
+  };
+  assert.ok(beats(TINY, QBF.tiny));
+  assert.ok(beats(TINY, QBF.tiny, { t: 4, c: 5 }));
+  for (const { name, qbf } of smallQBFs()) assert.ok(beats(specOf(qbf), qbf), name);
+  assert.ok(beats(specOf(QBF.two), QBF.two));
+  // (without the cut, which test:slow checks, the same take 1 to 1.6 M positions each)
+  // in the push phase only a term that holds is attacked: after a₀ c₀ b₁ c₁ White has b₁ ∧ ¬c₀ ∧ ¬d₀
+  // by a detour, one move slower than the clock it would open for Black, and pushes z instead
+  const two = race(specOf(QBF.two), QBF.two).G;
+  assert.equal(two.strategy(two.start(['a0', 'c0', 'b1', 'c1']))[0], 'set z');
 });
 
 test('PSPACE plan: the unset constant — a black pawn on p1 keeps the flip pawn from pushing, and Q leaves by eF', () => {

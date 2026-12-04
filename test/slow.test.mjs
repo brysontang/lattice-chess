@@ -9,8 +9,9 @@ import { buildEntry, checkEntry, V_ENTRY, CONSTANT_ENTRY } from '../scripts/gadg
 import { cOnEntry } from '../scripts/gadgets/backlash.mjs';
 import { buildClockMate, buildWhiteClockMate, checkClockMate } from '../scripts/gadgets/clockmate.mjs';
 import { buildClauseMate, checkClauseMate, TWO_CLAUSES_CDG } from '../scripts/gadgets/clausemate.mjs';
-import { buildInstance, frames, checkLine } from '../scripts/gadgets/instance.mjs';
+import { buildInstance, frames, checkLine, TINY, QBF, specOf } from '../scripts/gadgets/instance.mjs';
 import { useEngine } from '../scripts/gadgets/race.mjs';
+import { raceGame, qbfValue, smallQBFs } from '../scripts/gadgets/gamerace.mjs';
 
 test('PSPACE plan: a crossing region for two clauses, their altars and one coup-de-grace channel: three queens on a clause\'s islands mate in 6 moves', () => {
   // the crossings on the other files are buildGrid's through-crossings (the grid test in engine.test.mjs);
@@ -82,4 +83,28 @@ test('PSPACE plan: the tiny instance (1422 x 1422) plays both intended lines fro
   } finally {
     useEngine(was);
   }
+});
+
+test('PSPACE plan: the whole game as races — the winner\'s explicit strategy, without the cut, and with terms of four literals', () => {
+  // gamerace.mjs `strategy` against every move of the other side's (docs/PSPACE-PLAN.md, item 9),
+  // and the argument's count at each of the other side's turns (`--audit`). Without the cut each
+  // search is exhaustive: 1 to 1.6 M positions, 10 to 16 s each
+  const beats = (spec, qbf, cut, opts = {}) => {
+    const winner = qbfValue(qbf) ? 'w' : 'b', G = raceGame(spec, { t: 2, c: 1, winner, audit: true, ...opts });
+    const won = G.beats(G.start(), winner === 'w' ? 0 : 1, cut), { checked, failed } = G.stats().audited;
+    return won && checked > 0 && failed === 0;
+  };
+  assert.ok(beats(TINY, QBF.tiny, false));
+  for (const { name, qbf } of smallQBFs()) assert.ok(beats(specOf(qbf), qbf, false), name);
+  // a clause of three literals: terms of four, two constants a side (720 K positions with the cut)
+  assert.ok(beats(specOf(QBF.four), QBF.four, true));
+  assert.ok(beats(specOf(QBF.four), QBF.four, true, { t: 4, c: 5 }));
+  // the false QBF on which a strategy that switched terms lost: White's push turned one of Black's
+  // literals false, Black switched to a term just as fast with two queens at home that White could
+  // shut in, and White shut one in with a queen of its own attack. Keeping to the target wins
+  // (1 M positions with the cut)
+  const lit = (y, i, pos) => ({ y, i, pos });
+  const q83 = { n: 2, phi: [[lit(false, 1, false), lit(false, 0, true)], [lit(true, 1, true)], [lit(true, 1, false), lit(false, 1, true), lit(false, 0, false)], [lit(false, 0, false), lit(false, 1, false)]] };
+  assert.equal(qbfValue(q83), false);
+  assert.ok(beats(specOf(q83), q83, true));
 });
