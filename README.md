@@ -43,7 +43,7 @@ LATTICE_ENGINE=check npm run test:all
 # Build the tiny PSPACE instance (1422 x 1422), check every gadget in place, and play both intended lines to mate, on fastboard
 npm run instance
 
-# The same for a larger QBF: two rounds (2334 x 2334), or clauses of three literals (--qbf=four)
+# The same for a larger QBF: two rounds (2334 x 2334), or a clause of three literals (--qbf=four, 2644 x 2644)
 node scripts/gadgets/instance.mjs --qbf=two --check=all --fight
 
 # The whole game as races, for every QBF with one variable a side: its winner beats every deviation
