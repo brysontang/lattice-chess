@@ -37,6 +37,9 @@
  * - escape (a row): a queen of the loser's that takes a wall piece on that row or below plays on;
  *   above it, or without the option, the move is counted and the pair taken as is;
  * - lurk (squares): the strategy starts no clock here while the loser's queen stands on one;
+ * - ext (changes to the race): `nodetour`, the winner never leaves by eT with not-v; `branch` and
+ *   `sidestep`, the loser's queen keeps her sign open where routes part, or crosses to the other
+ *   exit;
  * - local: the same fixed point from the start outwards, expanding only the pairs that show it.
  *
  * Where the start falls out of R, the race lacks a move of the loser's, and `simulate` gives the
@@ -44,7 +47,7 @@
  *
  *   node scripts/gadgets/windowgame.mjs [--winner=w|b] [--fix="11,9p"] [--all] [--area]
  *     [--settled] [--displaced] [--loose] [--anySquare] [--answer] [--turns] [--walls]
- *     [--escape=13] [--lurk="13,11 13,12"] [--local] [--detour] [--wait]
+ *     [--escape=13] [--lurk="13,11 13,12"] [--ext="nodetour"] [--local] [--detour] [--wait]
  *
  * `--all` is all of area, settled, loose, answer, turns and local.
  */
@@ -283,7 +286,8 @@ export function raceMoves(r, s, ctx, rows) {
       if (loser) out.push(['launch', mine('T1.1')]);
       if (ctx.detour) out.push(['launch', mine('F1.1')]);
     } else if (r.f === 1) {
-      out.push(['launch', mine('T1.1')], ['launch', mine('T0.1')]);
+      out.push(['launch', mine('T1.1')]);
+      if (loser || !ctx.ext?.has('nodetour')) out.push(['launch', mine('T0.1')]);
       if (loser) out.push(['launch', mine('F0.1')]);
     }
   }
@@ -755,6 +759,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   opts.escape = +arg('escape', 0);
   // --lurk="13,11 13,12" : squares of the loser's queen where the strategy starts no clock here
   opts.lurk = arg('lurk', '').split(' ').filter(Boolean);
+  // --ext="nodetour branch" : changes to the race (see `raceMoves`)
+  opts.ext = arg('ext', '').split(' ').filter(Boolean);
   for (const winner of arg('winner', 'w,b').split(',')) {
     const t = Date.now();
     let res;
