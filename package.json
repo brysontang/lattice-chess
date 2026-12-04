@@ -8,7 +8,15 @@
   "scripts": {
     "start": "node server.mjs",
     "test": "node --test test/engine.test.mjs",
+    "test:slow": "node --test test/slow.test.mjs",
+    "test:all": "node --test test/engine.test.mjs test/slow.test.mjs",
+    "instance": "node scripts/gadgets/instance.mjs --check=all --fight",
     "analyze": "node test/balance.mjs",
-    "prove": "lean lean/LatticeChess.lean && lean lean/Complexity.lean"
+    "prove": "cd lean && lake build",
+    "crosscheck": "node scripts/export-crosscheck.mjs | (cd lean && lake exe crosscheck)",
+    "crosscheck:quick": "node scripts/export-crosscheck.mjs --quick | (cd lean && lake exe crosscheck)",
+    "racecheck": "node scripts/gadgets/export-racecheck.mjs | (cd lean && lake exe racecheck)",
+    "boardcheck": "node scripts/gadgets/export-boardcheck.mjs | (cd lean && lake exe boardcheck)",
+    "figures": "node scripts/figures.mjs"
   }
 }
