@@ -3,7 +3,8 @@
   ==============================================================
   On the board `build` lays out for a QBF with terms of up to four literals, no piece but the
   kings, outside the controllers' windows (`inWindows`), can move at the start
-  (`build_stuck`). Each half's frame is stuck from its seam to the top edge (`half_stuckAt`):
+  (`build_stuck`), nor later while the 3 × 3 square around it is as at the start
+  (`build_stuck_at`). Each half's frame is stuck from its seam to the top edge (`half_stuckAt`):
   under the region by `low_stuckAt`, over it by `Lay.region_stuckAt`, given the layout `Lay`
   (`lay_exists`). The layout's last condition, the board's top two or three rows over the
   half's king, holds because how high a half needs the board does not depend on where its
@@ -594,13 +595,11 @@ theorem build_ne (a b : Int) : (build n φ).cell a b ≠ '#' := by
   · exact mkHalf_ne _ _ _ _
   · exact swap_ne_hash (mkHalf_ne _ _ _ _)
 
-/-- **The static lemma**: on the board of every QBF with terms of up to four literals, no
-    piece but the kings, outside the controllers' windows, can move at the start. -/
-theorem build_stuck (H : QOK n φ) (hk : kOf φ ≤ 4) (V : Variant)
-    (hN : (V.N : Int) = (build n φ).N) {x y : Int} {pc : Piece}
+/-- `stuckN` passes every piece of the board of a QBF but the kings, outside the controllers'
+    windows. -/
+theorem build_stuckN (H : QOK n φ) (hk : kOf φ ≤ 4) {x y : Int} {pc : Piece}
     (hs : (build n φ).position.board (x, y) = some pc) (hK : pc.kind ≠ .K)
-    (hw : ¬ inWindows n φ x y) : V.Stuck (build n φ).position (x, y) pc := by
-  refine (build n φ).stuck V hN hs ?_
+    (hw : ¬ inWindows n φ x y) : stuckN ((build n φ).nb x y pc.color) = true := by
   have hs' : (if 0 ≤ x ∧ x < (build n φ).N ∧ 0 ≤ y ∧ y < (build n φ).N then
       Gadgets.pieceOfChar ((build n φ).cell x y) else none) = some pc := hs
   have hon : 0 ≤ x ∧ x < (build n φ).N ∧ 0 ≤ y ∧ y < (build n φ).N := by
@@ -651,5 +650,44 @@ theorem build_stuck (H : QOK n φ) (hk : kOf φ ≤ 4) (V : Variant)
       injection hs' with hs'
       subst hs'
       exact hK rfl
+
+/-- **The static lemma**: on the board of every QBF with terms of up to four literals, no
+    piece but the kings, outside the controllers' windows, can move at the start. -/
+theorem build_stuck (H : QOK n φ) (hk : kOf φ ≤ 4) (V : Variant)
+    (hN : (V.N : Int) = (build n φ).N) {x y : Int} {pc : Piece}
+    (hs : (build n φ).position.board (x, y) = some pc) (hK : pc.kind ≠ .K)
+    (hw : ¬ inWindows n φ x y) : V.Stuck (build n φ).position (x, y) pc :=
+  (build n φ).stuck V hN hs (build_stuckN H hk hs hK hw)
+
+/-- **The static lemma, later in the game**: such a piece stays stuck in any position, nothing
+    off the board, that agrees with the start on the 3 × 3 square around it. -/
+theorem build_stuck_at (H : QOK n φ) (hk : kOf φ ≤ 4) (V : Variant)
+    (hN : (V.N : Int) = (build n φ).N) {P : Position}
+    (hoff : ∀ t, V.onBoard t = false → P.board t = none) {x y : Int} {pc : Piece}
+    (hs : (build n φ).position.board (x, y) = some pc) (hK : pc.kind ≠ .K)
+    (hw : ¬ inWindows n φ x y)
+    (hP : ∀ dx dy : Int, -1 ≤ dx → dx ≤ 1 → -1 ≤ dy → dy ≤ 1 →
+      P.board (x + dx, y + dy) = (build n φ).position.board (x + dx, y + dy)) :
+    V.Stuck P (x, y) pc := by
+  have h0 : P.board (x, y) = some pc := by
+    have := hP 0 0 (by decide) (by decide) (by decide) (by decide)
+    simp only [Int.add_zero] at this
+    rw [this, hs]
+  refine stuck_of_stuckN_edge V hoff h0 ?_
+  rw [← build_stuckN H hk hs hK hw]
+  apply stuckN_congr
+  intro dx dy h1 h2 h3 h4
+  unfold edgeNb QBFBoard.nb
+  have e : V.onBoard (x + dx, y + dy) = decide (0 ≤ x + dx ∧ x + dx < (build n φ).N ∧
+      0 ≤ y + dy ∧ y + dy < (build n φ).N) := by
+    unfold Variant.onBoard; rw [hN]
+  rw [e, hP dx dy h1 h2 h3 h4]
+  by_cases hon : 0 ≤ x + dx ∧ x + dx < (build n φ).N ∧ 0 ≤ y + dy ∧ y + dy < (build n φ).N
+  · rw [decide_eq_true hon, ite_eq_left hon]
+    show (if 0 ≤ x + dx ∧ x + dx < (build n φ).N ∧ 0 ≤ y + dy ∧ y + dy < (build n φ).N then
+      Gadgets.pieceOfChar ((build n φ).cell (x + dx) (y + dy)) else none) = _
+    rw [ite_eq_left hon]
+  · rw [decide_eq_false hon, ite_eq_right hon]
+    rfl
 
 end LatticeChess.Instance
