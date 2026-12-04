@@ -513,6 +513,13 @@ test('PSPACE plan: the whole game as races — the winner\'s explicit strategy b
   // by a detour, one move slower than the clock it would open for Black, and pushes z instead
   const two = race(specOf(QBF.two), QBF.two).G;
   assert.equal(two.strategy(two.start(['a0', 'c0', 'b1', 'c1']))[0], 'set z');
+  // the loser's queens may also cross over to another corridor on their clause islands, one move,
+  // and then fill any literal of any term, as on the board (`--foreign`): the strategy still wins,
+  // and the count, with each literal filled by its own queen or by another across, still holds
+  const foreign = { foreign: true };
+  assert.ok(beats(TINY, QBF.tiny, foreign));
+  for (const { name, qbf } of smallQBFs()) assert.ok(beats(specOf(qbf), qbf, foreign), name);
+  assert.ok(beats(specOf(QBF.two), QBF.two, foreign));
 });
 
 test('PSPACE plan: the unset constant — a black pawn on p1 keeps the flip pawn from pushing, and Q leaves by eF', () => {

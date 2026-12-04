@@ -12,6 +12,7 @@
  *   node scripts/gadgets/gamerace.mjs --all --strategy   # the winner held to `strategy` alone
  *   node scripts/gadgets/gamerace.mjs --random=100 --strategy [--rounds=2 --seed=1 --nocut]
  *   (--audit also checks item 9's invariant at each of the other side's turns)
+ *   (--foreign lets the loser's queens change corridors on their clause islands, as below)
  *   (--t=, --c= set the route's and the altar's moves; --from=a0,c0 starts after those pushes)
  *
  * The moves, from the controllers' checks (controller.mjs, entry.mjs, backlash.mjs):
@@ -30,7 +31,12 @@
  *   side's clock there, which mates in kt + c moves counting that step. A queen that steps onto E
  *   while the other is still at home can be taken there by it, which then runs its own clock;
  * - waits: once any queen has left home, a side may pass (a clock queen into a gap, a pawn into
- *   an emptied home), and a queen on its route may step back a stop, each a limited number of times.
+ *   an emptied home), and a queen on its route may step back a stop, each a limited number of times;
+ * - with --foreign, crossing over: a queen of the loser's on her clause island may change corridors,
+ *   one move, and then fill any one literal of any term. On the board she steps across beside a
+ *   through-crossing (one move more than arriving at an island), or goes on up the clause file to
+ *   another island and along that literal's diagonal (two). The race ties each literal to its own
+ *   queen, so without this move it would give the loser less than the board does.
  */
 import { pathToFileURL } from 'node:url';
 import { specOf, QBF, TINY } from './instance.mjs';
@@ -44,16 +50,23 @@ const W = 0, B = 1;
  * - the winner never waits or steps back, never stops on a guarded exit, never sends out a queen
  *   that carries nothing and blocks nothing, and picks its clause as its queen arrives;
  * - the loser may wait and step back as often as it likes once a queen has left home, and its
- *   queens on their clause islands count for every clause of their literal.
+ *   queens on their clause islands count for every clause of their literal (and with `foreign`
+ *   may cross over, as above).
  * Without `winner`, each side has `back` steps back and `passes` passes ([White's, Black's]).
  */
-export function raceGame(spec, { t = 2, c = 5, winner = null, back = [1, 1], passes = [1, 1], maxStates = 6e7, audit = false } = {}) {
+export function raceGame(spec, { t = 2, c = 5, winner = null, back = [1, 1], passes = [1, 1], maxStates = 6e7, audit = false, foreign = false } = {}) {
   if (t < 2) throw new Error('routes take at least two moves (the exit and the island)');
   const k = spec.k ?? 3, L = k * t + c;
   const win0 = winner === 'w' ? W : winner === 'b' ? B : -1;
   if (win0 >= 0) { back = [0, 0]; passes = [0, 0]; back[1 - win0] = passes[1 - win0] = Infinity; }
   // the loser's queens on their clause islands count for every clause of their literal
   const lazy = (s) => s === 1 - win0;
+  // with `foreign`, a queen of the loser's that has arrived at her clause island may also change
+  // corridors there, one move more (on the board: the step across beside a through-crossing, or
+  // two moves by way of another island), and then fills any one literal of any term (`j` = -3,
+  // wild). Far from her controller, she shuts nothing in and carries nothing there
+  const wildOK = (s) => foreign && lazy(s);
+  const wild = (q) => typeof q !== 'string' && q.j === -3;
   const C = spec.controllers, n = C.length;
   const owner = C.map(x => (x.white ? W : B));
   const pushable = C.map(x => !x.constant);
@@ -75,7 +88,7 @@ export function raceGame(spec, { t = 2, c = 5, winner = null, back = [1, 1], pas
   // stop after it (by the detour, on the exit only), in a set controller
   const shut = (S, i, s) => {
     const o = S.q[i][1 - s];
-    if (S.f[i] === 0 || typeof o === 'string') return false;
+    if (S.f[i] === 0 || typeof o === 'string' || wild(o)) return false;
     return (o.x === 'P' || (o.x === 'T' && o.g === 1)) ? o.p <= 2 : o.x === 'T' && o.p === 1;
   };
   // a Q on an exit the flip pawn guards: eT while unset, eF once set (the pawn on p1)
@@ -84,13 +97,15 @@ export function raceGame(spec, { t = 2, c = 5, winner = null, back = [1, 1], pas
     return typeof q !== 'string' && q.p === 1 && ((q.x === 'T' && S.f[i] === 0) || (q.x === 'F' && S.f[i] === 1));
   };
   const out = (S) => S.q.some(([a, b]) => a !== 'H' || b !== 'H');
-  const complete = (S, s) => terms[s].some((tm, j) => tm.every(([v, g]) => { const q = S.q[v][s]; return typeof q !== 'string' && q.p === q.n && (q.j === j || q.j === -2) && q.g === g; }));
+  const own = (S, s, j, v, g) => { const q = S.q[v][s]; return typeof q !== 'string' && q.p === q.n && (q.j === j || q.j === -2) && q.g === g; };
+  const wilds = (S, s) => S.q.filter(p => typeof p[s] !== 'string' && p[s].j === -3).length;
+  const complete = (S, s) => terms[s].some((tm, j) => tm.filter(([v, g]) => !own(S, s, j, v, g)).length <= (wildOK(s) ? wilds(S, s) : 0));
 
   // a literal is true while its variable stands so (a pawn that has taken a queen counts as set)
   const truth = (S, v, g) => (g === 1) === (S.f[v] >= 1);
   // a term is live for s while each literal is carried by s's queen out on its route with that
   // sign, or is true with s's queen still at home and free to leave
-  const carried = (S, v, g, s) => { const q = S.q[v][s]; return typeof q !== 'string' && q.g === g; };
+  const carried = (S, v, g, s) => { const q = S.q[v][s]; return typeof q !== 'string' && !wild(q) && q.g === g; };
   const live = (S, s) => terms[s].map(tm => tm.every(([v, g]) => carried(S, v, g, s) || (S.q[v][s] === 'H' && truth(S, v, g) && !shut(S, v, s))));
 
   // every move of the side to move, best first by the strategies the board is built for: a side
@@ -111,6 +126,7 @@ export function raceGame(spec, { t = 2, c = 5, winner = null, back = [1, 1], pas
         else if (lazy(s)) { if (termsOf[s][i][q.g].length) add(pri, `${nm} in`, N => { N.q[i][s] = { ...q, p: q.n, j: -2 }; }, { kind: 'in', i }); }
         else for (const j of termsOf[s][i][q.g]) add(lv[j] ? 1 : 7, `${nm} to ${terms[s][j].map(([v, g]) => `${g ? '' : '¬'}${C[v].name}`).join(' ')}`, N => { N.q[i][s] = { ...q, p: q.n, j }; }, { kind: 'to', i, j });
       }
+      if (wildOK(s) && typeof q !== 'string' && q.p === q.n && q.j === -2) add(9, `${nm} across`, N => { N.q[i][s] = { ...q, j: -3 }; }, { kind: 'hop', i });
       // the flip pawn takes a Q on the exit it guards
       if (owner[i] === s && exposed(S, i)) add(2, `p×Q ${nm}`, N => { N.q[i][o] = 'D'; if (S.f[i] === 0) N.f[i] = 2; }, { kind: 'pxQ', i });
       // a queen on E before it has moved on, with the other at home: that one takes it
@@ -290,16 +306,38 @@ export function raceGame(spec, { t = 2, c = 5, winner = null, back = [1, 1], pas
   // (L moves if it has none running), or a term with each literal's queen arrived at its clause,
   // on its way with the literal's sign (n - p moves more), at home, or on its way with the other
   // sign (p moves back home first)
+  const ownLeast = (S, s, j, v, g, free) => {
+    const q = S.q[v][s];
+    if (q === 'H') return fromHome(S, s, v, g, free);
+    if (typeof q === 'string') return Infinity;
+    if (q.p === q.n) return (q.j === j || q.j === -2) && q.g === g ? 0 : Infinity;
+    return q.g === g ? q.n - q.p : q.p + fromHome(S, s, v, g, free);
+  };
+  // with `foreign`: the fewest moves that bring s's queen of controller i to fill a literal of any
+  // term (wild): arrived and one move across, or from home by any exit it can leave by
+  // (only a literal some term has reaches a clause island: no other has a route into the region)
+  const wildLeast = (S, s, i, free) => {
+    const q = S.q[i][s];
+    const out = (g) => (termsOf[s][i][g].length ? fromHome(S, s, i, g, free) + 1 : Infinity);
+    if (q === 'H') return Math.min(out(0), out(1));
+    if (typeof q === 'string') return Infinity;
+    if (q.j === -3) return 0;
+    return termsOf[s][i][q.g].length ? q.n - q.p + 1 : q.p + Math.min(out(0), out(1));
+  };
   const termLeast = (S, s, j, free = null) => {
-    let r = S.tl[s];
-    for (const [v, g] of terms[s][j]) {
-      const q = S.q[v][s];
-      if (q === 'H') r += fromHome(S, s, v, g, free);
-      else if (typeof q === 'string') return Infinity;
-      else if (q.p === q.n) { if (!((q.j === j || q.j === -2) && q.g === g)) return Infinity; }
-      else r += q.g === g ? q.n - q.p : q.p + fromHome(S, s, v, g, free);
+    const tm = terms[s][j], own = tm.map(([v, g]) => ownLeast(S, s, j, v, g, free));
+    if (!wildOK(s)) return S.tl[s] + own.reduce((a, b) => a + b, 0);
+    // each literal filled by its own queen, or by another queen across (each queen once)
+    const pool = C.map((_, i) => [wildLeast(S, s, i, free), i]).filter(([w]) => w < Infinity).sort((a, b) => a[0] - b[0]);
+    let best = Infinity;
+    for (let m = 0; m < 1 << tm.length; m++) {
+      let r = S.tl[s], need = 0;
+      const used = [];
+      for (let a = 0; a < tm.length; a++) if (m & (1 << a)) need++; else { r += own[a]; used.push(tm[a][0]); }
+      for (let b = 0; need > 0 && b < pool.length; b++) if (!used.includes(pool[b][1])) { r += pool[b][0]; need--; }
+      if (need === 0) best = Math.min(best, r);
     }
-    return r;
+    return best;
   };
   const termsLeast = (S, s, free = null) => Math.min(...terms[s].map((_, j) => termLeast(S, s, j, free)));
   const least = (S, s, free = null) => Math.min(S.R[s] > 0 ? S.R[s] : L, termsLeast(S, s, free));
@@ -476,19 +514,19 @@ export function raceGame(spec, { t = 2, c = 5, winner = null, back = [1, 1], pas
   };
   // a position in words: whose turn, clocks, altars, target, and each controller that has moved
   const describe = (S) => {
-    const q = (x) => (typeof x === 'string' ? x : `${x.x}${x.g ? '' : '¬'}${x.p}/${x.n}${x.j >= 0 ? `@${x.j}` : ''}`);
+    const q = (x) => (typeof x === 'string' ? x : `${x.x}${x.g ? '' : '¬'}${x.p}/${x.n}${x.j >= 0 ? `@${x.j}` : x.j === -3 ? ' across' : ''}`);
     return `${S.turn === W ? 'White' : 'Black'} to move, clocks ${S.R}, altars ${S.tl}, target ${S.tg ?? '-'}: ` +
       C.map((x, i) => `${x.name} f${S.f[i]} W ${q(S.q[i][0])} B ${q(S.q[i][1])}`).filter(d => !/f0 W H B H$/.test(d)).join('; ');
   };
   // the spec, a position and a move as `lake exe racecheck` reads them (lean/RaceCheck.lean)
-  const leanTok = (q) => (typeof q === 'string' ? q : `${q.x}${q.g}.${q.p}.${q.n}${q.p < q.n ? '' : q.j >= 0 ? `@${q.j}` : '@*'}`);
+  const leanTok = (q) => (typeof q === 'string' ? q : q.j === -3 ? 'C' : `${q.x}${q.g}.${q.p}.${q.n}${q.p < q.n ? '' : q.j >= 0 ? `@${q.j}` : '@*'}`);
   const lean = {
     spec: () => [n, t, c, k, win0 === B ? 'B' : 'W', owner.map(o => (o === W ? 'W' : 'B')).join(''), pushable.map(Number).join(''),
       clockOK.map(([w]) => +w).join(''), clockOK.map(([, b]) => +b).join(''),
       ...terms.map(ts => ts.map(tm => tm.map(([v, g]) => `${v}:${g}`).join(',')).join(';') || '-')].join(' '),
     key: (S) => [S.turn === W ? 'W' : 'B', S.f.join(''), S.q.map(([a, b]) => `${leanTok(a)},${leanTok(b)}`).join(';'),
       S.R.map(r => (r < 0 ? '-' : r)).join(','), S.tl.join(','), S.tg === undefined || S.tg < 0 ? '-' : S.tg].join('|'),
-    kind: (d) => (d.kind === 'in' ? `arrive.${d.i}.*` : d.kind === 'to' ? `arrive.${d.i}.${d.j}`
+    kind: (d) => (d.kind === 'in' ? `arrive.${d.i}.*` : d.kind === 'to' ? `arrive.${d.i}.${d.j}` : d.kind === 'hop' ? `across.${d.i}`
       : d.kind === 'launch' ? `launch.${d.i}.${d.x === 'D' ? 'T' : d.x}.${d.g}` : d.i === undefined ? d.kind : `${d.kind}.${d.i}`),
   };
   return { wins, start, line, moves, strategy, beats, refute, describe, g3wins, L, lean, stats: () => ({ states, bstates, cuts, stuck: [...stuck], size: memo.size, audited: { ...audited } }) };
@@ -519,7 +557,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const back = pair(args.back), passes = pair(args.passes);
   const run = (name, spec, winner, from) => {
     const t0 = Date.now();
-    const G = raceGame(spec, { t, c, back, passes, winner, maxStates: +(args.max ?? 6e7), audit: !!args.audit });
+    const G = raceGame(spec, { t, c, back, passes, winner, maxStates: +(args.max ?? 6e7), audit: !!args.audit, foreign: !!args.foreign });
     const S = G.start(from ? from.split(',') : []);
     if (args.strategy) {
       // the winner plays `strategy` and nothing else, against every move of the other side's
