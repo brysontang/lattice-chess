@@ -225,6 +225,8 @@ Enlarge the board with more locked wall (thicker outer shields) to a side $N$ wi
 
 So White wins the padded lattice-chess position if and only if the QBF is true. $\square$
 
+The construction of [`PSPACE-PLAN.md`](PSPACE-PLAN.md), which replaces F–L's in step 2, needs no extra wall: its controllers alone make the board's side at least 66 per controller, while the whole game takes at most about 6 plies per controller plus 91 (item 10 of "A tiny instance" there).
+
 The padding step needs the fifty-move limit to grow with the board, as lattice chess's does. With FIDE's constant 50 moves it fails, and nothing here is claimed for that rule.
 
 **What this means.** Lattice chess is as hard as generalized chess under each rule set:

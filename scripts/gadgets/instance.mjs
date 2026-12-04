@@ -510,10 +510,31 @@ export function frames(I) {
   return { ...out, I };
 }
 
+/**
+ * The fifty-move rule never comes into play (docs/PSPACE-PLAN.md, item 10 of "A tiny instance").
+ * In the race game the QBF's side mates within 2·nc + 2L + 1 of its moves, whatever the other side
+ * does (`race_true` and `race_false` in lean/LatticeChess/RaceQBF.lean), for nc controllers and
+ * an attack of L = kt + c moves: on the board t = 4 (home, stop, island, clause island) and
+ * c = d + 3 (the last capture on A, the d delay pieces, the corner, the junction). The board adds
+ * two kinds of moves the race game leaves out, each answered by one move of the winner's:
+ * - at the winner's altar, the defender's captures on A and refills: the clause check's cap lets
+ *   the k queens take at most k + d + 2 moves from their islands to mate, k − 1 more than c;
+ * - a queen of the loser's that leaves its corridor, or takes where it can be taken back: the
+ *   winner takes it, once for each of the loser's nc queens.
+ * So the winner mates within 3·nc + 2L + k of its moves, 2·(3·nc + 2L + k) − 1 plies from the
+ * start, and the limit is 2·L(N) plies, L(N) = max(50, round(50N/8)) moves: the board's own size
+ * leaves room for the whole game, with no padding.
+ */
+export function fiftyRoom(I) {
+  const nc = I.spec.controllers.length, k = I.spec.k ?? 3, d = DELAY[k];
+  const L = 4 * k + d + 3, moves = 3 * nc + 2 * L + k;
+  return { nc, k, L, moves, plies: 2 * moves - 1, limit: 2 * Math.max(50, Math.round(50 * (I.N / 8))) };
+}
+
 /** A position key on a huge board: the squares where `rows` differs from `ref` (rows the moves left alone are the same strings). */
 /**
  * In the start position, in each side's frame: only the controllers' pieces move (each inside its
- * window), and neither king is in check.
+ * window), and neither king is in check. And the whole game fits in the fifty-move limit (`fiftyRoom`).
  */
 export function checkStatic(F) {
   const errs = [];
@@ -526,6 +547,8 @@ export function checkStatic(F) {
     }
     if (side === 'b') errs.moves = [...F.b.base].length;
   }
+  const room = fiftyRoom(F.I);
+  if (room.plies > room.limit) errs.push(`the win may take ${room.plies} plies, past the fifty-move limit of ${room.limit}`);
   return errs;
 }
 
@@ -946,7 +969,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     }
     if (bad) process.exitCode = 1;
   } else {
-    console.log(`board ${I.N} x ${I.N}, seam at row ${I.Y0} (${((Date.now() - t0) / 1000).toFixed(1)} s)`);
+    const room = fiftyRoom(I);
+    console.log(`board ${I.N} x ${I.N}, seam at row ${I.Y0} (${((Date.now() - t0) / 1000).toFixed(1)} s); the winner mates within ${room.moves} moves (${room.plies} plies), the fifty-move limit is ${room.limit} plies`);
     for (const [name, S] of [["Black's side", I.B], ["White's side", I.W]]) {
       console.log(`${name}: ${S.routes.length} routes (${S.routes.map(r => `${r.lit} x=${r.x}`).join(', ')}), clocks ${S.clocks.map(c => `${c.ctrl} x=${c.x}`).join(', ')}, ${S.terms.length} clauses from x = ${S.file[0]}; coup de grace y = x + ${S.ocdg}, king ${S.K}; clashes ${S.clash.length ? S.clash.join(' ') : 'none'}`);
     }

@@ -29,7 +29,7 @@ import { check as checkDelays, stretch, checkDelay, DELAY_DOWN } from '../script
 import { compose as composeAttack, checkAttack } from '../scripts/gadgets/attack.mjs';
 import { check as checkFileClause } from '../scripts/gadgets/fileclause.mjs';
 import { buildEntry, checkEntry, V_ENTRY, CONSTANT_ENTRY, ISLAND_GATE } from '../scripts/gadgets/entry.mjs';
-import { buildInstance, frames, checkStatic, checkWindows, TINY, QBF, specOf, attackOf, copyQBF } from '../scripts/gadgets/instance.mjs';
+import { buildInstance, frames, checkStatic, checkWindows, fiftyRoom, TINY, QBF, specOf, attackOf, copyQBF } from '../scripts/gadgets/instance.mjs';
 import { readFileSync } from 'node:fs';
 import { FIGURES } from '../scripts/figures.mjs';
 
@@ -663,13 +663,15 @@ test('PSPACE plan: mirror() gives the same position from the other side (Black\'
   }
 });
 
-test('PSPACE plan: the tiny instance as one position (1422 x 1422): its layout, only the controllers move, and every controller window passes its checks as it stands', () => {
+test('PSPACE plan: the tiny instance as one position (1422 x 1422): its layout, the fifty-move room, only the controllers move, and every controller window passes its checks as it stands', () => {
   // only fastboard can load this board; `npm run instance` checks the rest in place (clocks,
   // routes, crossings, and each clause with its fight)
   const was = useEngine('fast');
   try {
     const I = buildInstance();
     assert.deepEqual([I.N, I.Y0], [1422, 684]);
+    // the winner mates within 3·nc + 2L + k moves, far inside the fifty-move limit of 2·L(N) plies
+    assert.deepEqual(fiftyRoom(I), { nc: 7, k: 3, L: 17, moves: 58, plies: 115, limit: 17776 });
     const layout = (S) => [S.routes.map(r => `${r.lit} ${r.x}`).join(', '), S.clocks.map(c => `${c.ctrl} ${c.x}`).join(', '), S.file.join(' '), S.ocdg, S.K, S.clash.length];
     assert.deepEqual(layout(I.B), ['¬a0 13, a0 19, ¬b0 79, b0 85, c0 139, d0 205, z 283, ¬K 409', "a0 49, b0 115, c0 181, d0 247, z 313, K' 379", '421 433 445 457 469 481', 939, '479,1418', 0]);
     assert.deepEqual(layout(I.W), ["¬c0 145, c0 151, ¬d0 211, d0 217, z 271, ¬K' 343", 'a0 49, b0 115, c0 181, d0 247, z 313, K 445', '457 469', 951, '467,1418', 0]);
@@ -688,6 +690,7 @@ test('PSPACE plan: a two-round instance from its formula (2334 x 2334): its layo
   try {
     const I = buildInstance(specOf(QBF.two));
     assert.deepEqual([I.N, I.Y0], [2334, 1134]);
+    assert.deepEqual(fiftyRoom(I), { nc: 11, k: 3, L: 17, moves: 70, plies: 139, limit: 29176 });
     const layout = (S) => [S.routes.map(r => `${r.lit} ${r.x}`).join(', '), S.clocks.map(c => `${c.ctrl} ${c.x}`).join(', '), S.file.join(' '), S.ocdg, S.K, S.clash.length];
     assert.deepEqual(layout(I.B), [
       '¬a0 13, a0 19, ¬b0 79, b0 85, c0 139, d0 205, ¬a1 277, a1 283, ¬b1 343, b1 349, c1 403, d1 469, z 547, ¬K 673',
@@ -714,6 +717,7 @@ test('PSPACE plan: an instance with a clause of three (2644 x 2644): terms of fo
   try {
     const I = buildInstance(specOf(QBF.four));
     assert.deepEqual([I.N, I.Y0, I.B.k, I.W.k], [2644, 1298, 4, 4]);
+    assert.deepEqual(fiftyRoom(I), { nc: 13, k: 4, L: 21, moves: 85, plies: 169, limit: 33050 });
     const layout = (S) => [S.routes.map(r => `${r.lit} ${r.x}`).join(', '), S.clocks.map(c => `${c.ctrl} ${c.x}`).join(', '), S.file.join(' '), S.ocdg, S.K, S.clash.length];
     // each clock's corner, and so its file, lies 6 columns further right than for k = 3 (55, not 49)
     assert.deepEqual(layout(I.B), [
