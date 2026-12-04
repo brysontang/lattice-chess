@@ -15,6 +15,7 @@
     "prove": "cd lean && lake build",
     "crosscheck": "node scripts/export-crosscheck.mjs | (cd lean && lake exe crosscheck)",
     "crosscheck:quick": "node scripts/export-crosscheck.mjs --quick | (cd lean && lake exe crosscheck)",
+    "racecheck": "node scripts/gadgets/export-racecheck.mjs | (cd lean && lake exe racecheck)",
     "figures": "node scripts/figures.mjs"
   }
 }

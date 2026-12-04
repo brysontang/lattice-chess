@@ -11,7 +11,7 @@
  *   node scripts/gadgets/gamerace.mjs --all              # every QBF with one variable a side
  *   node scripts/gadgets/gamerace.mjs --all --strategy   # the winner held to `strategy` alone
  *   node scripts/gadgets/gamerace.mjs --random=100 --strategy [--rounds=2 --seed=1 --nocut]
- *   (--audit also checks item 9's count at each of the other side's turns)
+ *   (--audit also checks item 9's invariant at each of the other side's turns)
  *   (--t=, --c= set the route's and the altar's moves; --from=a0,c0 starts after those pushes)
  *
  * The moves, from the controllers' checks (controller.mjs, entry.mjs, backlash.mjs):
@@ -290,21 +290,19 @@ export function raceGame(spec, { t = 2, c = 5, winner = null, back = [1, 1], pas
   // (L moves if it has none running), or a term with each literal's queen arrived at its clause,
   // on its way with the literal's sign (n - p moves more), at home, or on its way with the other
   // sign (p moves back home first)
-  const least = (S, s, free = null) => {
-    let best = S.R[s] > 0 ? S.R[s] : L;
-    terms[s].forEach((tm, j) => {
-      let r = S.tl[s];
-      for (const [v, g] of tm) {
-        const q = S.q[v][s];
-        if (q === 'H') r += fromHome(S, s, v, g, free);
-        else if (typeof q === 'string') r = Infinity;
-        else if (q.p === q.n) { if (!((q.j === j || q.j === -2) && q.g === g)) r = Infinity; }
-        else r += q.g === g ? q.n - q.p : q.p + fromHome(S, s, v, g, free);
-      }
-      best = Math.min(best, r);
-    });
-    return best;
+  const termLeast = (S, s, j, free = null) => {
+    let r = S.tl[s];
+    for (const [v, g] of terms[s][j]) {
+      const q = S.q[v][s];
+      if (q === 'H') r += fromHome(S, s, v, g, free);
+      else if (typeof q === 'string') return Infinity;
+      else if (q.p === q.n) { if (!((q.j === j || q.j === -2) && q.g === g)) return Infinity; }
+      else r += q.g === g ? q.n - q.p : q.p + fromHome(S, s, v, g, free);
+    }
+    return r;
   };
+  const termsLeast = (S, s, free = null) => Math.min(...terms[s].map((_, j) => termLeast(S, s, j, free)));
+  const least = (S, s, free = null) => Math.min(S.R[s] > 0 ? S.R[s] : L, termsLeast(S, s, free));
   // the moves X still needs for certain: its clock once it runs where nothing can take it (a clock
   // queen can be taken only on the move after it stepped onto E, by the other queen of its
   // controller from home), or its target once its queens carry all of it, faster than a clock,
@@ -328,20 +326,77 @@ export function raceGame(spec, { t = 2, c = 5, winner = null, back = [1, 1], pas
   const bshards = Array.from({ length: 64 }, () => new Map());
   const bmemo = { get: (id) => shard(id, bshards).get(id), set: (id, v) => shard(id, bshards).set(id, v) };
   let bstates = 0, cuts = 0;
-  // the count of item 9's argument, checked at each of Y's turns once X attacks or runs its clock:
-  // X's moves to mate (its clock's, else its target's, else a clock's L) are fewer than Y's
-  // (`least`), where a push of Y's that would cost X a detour is free (it costs both a move)
-  const audited = { checked: 0, failed: 0, tight: 0, first: null };
+  // item 9's argument as an invariant of the position at each of Y's turns, phase by phase (the
+  // outline of the proof in Lean). Each move of Y's and X's answer keep it, and it leaves Y no mate:
+  // - push (everything at home): no term of Y's holds, and each push of Y's leaves X's formula
+  //   holding or X winning the G3 game;
+  // - stopped (everything at home but queens of Y's that X took on guarded exits): each term of Y's
+  //   needs L + 1 moves or more, and X has a clock nothing can take, where a queen was taken;
+  // - attack (X's target): it can still be carried, in r < L moves, and Y needs more (`least`, where a
+  //   push of Y's that would cost X a detour is free, as it costs both sides a move); none of its
+  //   queens stands on a guarded exit; at most one of its queens at home can be shut in, and then Y
+  //   has gained nothing (it needs L moves or more) and still needs L after shutting it in;
+  // - clock (X's runs): nothing can take it, and Y needs more moves than it does
+  const phases = { push: 0, stopped: 0, attack: 0, blockable: 0, blocks: 0, a: 0, b: 0, clock: 0 };
+  const audited = { checked: 0, failed: 0, tight: 0, first: null, phases };
   const auditAt = (S, X) => {
     const Y = 1 - X;
-    if (!(S.tg >= 0 || S.R[X] > 0)) return;
-    const T = S.R[X] > 0 ? null : termPlan(S, X, S.tg);
-    const rX = S.R[X] > 0 ? S.R[X] : T ? T.r : L;
-    const free = T ? (v) => terms[X][S.tg].some(([u, g]) => u === v && g === 0) && S.q[v][X] === 'H' : null;
-    const lY = least(S, Y, free);
     audited.checked++;
-    if (lY === rX + 1) audited.tight++;
-    if (!(rX < lY)) { audited.failed++; audited.first ??= { S: clone(S), rX, lY }; }
+    const fail = (why) => { audited.failed++; audited.first ??= { S: clone(S), why }; };
+    if (S.R[X] > 0) {
+      phases.clock++;
+      const lY = least(S, Y);
+      if (lY === S.R[X] + 1) audited.tight++;
+      if (S.R[X] === L - 1 && S.q.some(p => p[X] === 'E' && p[Y] === 'H')) return fail('X\'s clock can be taken');
+      if (!(S.R[X] < lY)) return fail(`X's clock needs ${S.R[X]}, Y ${lY}`);
+      return;
+    }
+    if (S.tg >= 0) {
+      phases.attack++;
+      const T = termPlan(S, X, S.tg);
+      if (!T) return fail('X\'s target is lost');
+      const free = (v) => terms[X][S.tg].some(([u, g]) => u === v && g === 0) && S.q[v][X] === 'H';
+      const lY = least(S, Y, free);
+      if (lY === T.r + 1) audited.tight++;
+      if (!(T.r < L && T.r < lY)) return fail(`X's target needs ${T.r}, Y ${lY}`);
+      if (T.away.some(v => owner[v] !== X && exposed(S, v))) return fail('a queen of X\'s target stands on a guarded exit');
+      const bl = T.home.filter(l => blockable(S, X, l));
+      if (bl.length > 1) return fail('two queens of X\'s target can be shut in');
+      if (bl.length) {
+        phases.blockable++;
+        if (lY < L) return fail(`a queen of X's target can be shut in, and Y needs ${lY}`);
+        for (const [, N, , d] of moves(S)) {
+          if (d.kind !== 'launch' || d.i !== bl[0].v || !shut(N, d.i, X)) continue;
+          phases.blocks++;
+          if (least(N, Y) < L) return fail(`shutting in ${C[d.i].name} leaves Y ${least(N, Y)}`);
+        }
+        // why, in one of two ways: (a) no push of Y's is free, Y has gained nothing, and each term of
+        // Y's with the queen's variable positively needs L + 1 or more; (b) each term of Y's needs
+        // L + 1 or more even with every push of Y's free
+        const i = bl[0].v, Ys = terms[Y].map((_, j) => j);
+        const freeAny = terms[X][S.tg].some(([v, g]) => g === 0 && owner[v] === Y && pushable[v] && S.f[v] === 0 && S.q[v][X] === 'H');
+        const a = !freeAny && Ys.every(j => termLeast(S, Y, j) >= (terms[Y][j].some(([v, g]) => v === i && g === 1) ? L + 1 : L));
+        const b = Ys.every(j => termLeast(S, Y, j, () => true) >= L + 1);
+        if (a) phases.a++;
+        if (b) phases.b++;
+        if (!a && !b) return fail(`${C[i].name} can be shut in, for no reason the argument gives`);
+      }
+      return;
+    }
+    if (S.q.every(([a, b]) => a === 'H' && b === 'H')) {
+      phases.push++;
+      if (holdsAt(S.f, Y) || termsLeast(S, Y) <= L) return fail('a term of Y\'s holds');
+      for (const u of pushes(S.f, Y)) {
+        const f = [...S.f];
+        f[u] = 1;
+        if (!holdsAt(f, X) && !g3wins(f, X)) return fail(`Y's push of ${C[u].name} wins the G3 game`);
+      }
+      return;
+    }
+    phases.stopped++;
+    if (S.R[Y] > 0 || !S.q.every(p => p[X] === 'H' && (p[Y] === 'H' || p[Y] === 'D'))) return fail('out of every phase');
+    if (termsLeast(S, Y) <= L) return fail(`stopped, and Y needs ${termsLeast(S, Y)}`);
+    if (!C.some((_, i) => S.q[i][Y] === 'D' && clockOK[i][X])) return fail('stopped, and X has no clock');
   };
   function beats(S, X, cut = true) {
     const id = keyOf(S);
@@ -413,7 +468,18 @@ export function raceGame(spec, { t = 2, c = 5, winner = null, back = [1, 1], pas
     return `${S.turn === W ? 'White' : 'Black'} to move, clocks ${S.R}, altars ${S.tl}, target ${S.tg ?? '-'}: ` +
       C.map((x, i) => `${x.name} f${S.f[i]} W ${q(S.q[i][0])} B ${q(S.q[i][1])}`).filter(d => !/f0 W H B H$/.test(d)).join('; ');
   };
-  return { wins, start, line, moves, strategy, beats, refute, describe, g3wins, L, stats: () => ({ states, bstates, cuts, stuck: [...stuck], size: memo.size, audited: { ...audited } }) };
+  // the spec, a position and a move as `lake exe racecheck` reads them (lean/RaceCheck.lean)
+  const leanTok = (q) => (typeof q === 'string' ? q : `${q.x}${q.g}.${q.p}.${q.n}${q.p < q.n ? '' : q.j >= 0 ? `@${q.j}` : '@*'}`);
+  const lean = {
+    spec: () => [n, t, c, k, win0 === B ? 'B' : 'W', owner.map(o => (o === W ? 'W' : 'B')).join(''), pushable.map(Number).join(''),
+      clockOK.map(([w]) => +w).join(''), clockOK.map(([, b]) => +b).join(''),
+      ...terms.map(ts => ts.map(tm => tm.map(([v, g]) => `${v}:${g}`).join(',')).join(';') || '-')].join(' '),
+    key: (S) => [S.turn === W ? 'W' : 'B', S.f.join(''), S.q.map(([a, b]) => `${leanTok(a)},${leanTok(b)}`).join(';'),
+      S.R.map(r => (r < 0 ? '-' : r)).join(','), S.tl.join(','), S.tg === undefined || S.tg < 0 ? '-' : S.tg].join('|'),
+    kind: (d) => (d.kind === 'in' ? `arrive.${d.i}.*` : d.kind === 'to' ? `arrive.${d.i}.${d.j}`
+      : d.kind === 'launch' ? `launch.${d.i}.${d.x === 'D' ? 'T' : d.x}.${d.g}` : d.i === undefined ? d.kind : `${d.kind}.${d.i}`),
+  };
+  return { wins, start, line, moves, strategy, beats, refute, describe, g3wins, L, lean, stats: () => ({ states, bstates, cuts, stuck: [...stuck], size: memo.size, audited: { ...audited } }) };
 }
 
 /** The value of ∃x₀ ∀y₀ ∃x₁ … φ by brute force: { n, phi } as in instance.mjs's QBF. */
@@ -446,9 +512,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     if (args.strategy) {
       // the winner plays `strategy` and nothing else, against every move of the other side's
       const X = winner === 'w' ? 0 : 1, ok = G.beats(S, X, !args.nocut), { bstates, cuts, audited } = G.stats();
-      const count = args.audit ? `; the count holds at ${audited.checked - audited.failed} of ${audited.checked} (tight at ${audited.tight})` : '';
+      const ph = audited.phases;
+      const count = args.audit ? `; the invariant holds at ${audited.checked - audited.failed} of ${audited.checked} (push ${ph.push}, stopped ${ph.stopped}, attack ${ph.attack}, ${ph.blockable} with a queen Y can shut in by ${ph.blocks} moves (a ${ph.a}, b ${ph.b}), clock ${ph.clock}; tight at ${audited.tight})` : '';
       console.log(`${name}${from ? ` after ${from}` : ''}: ${X === 0 ? 'White' : 'Black'}'s strategy ${ok ? 'wins against every deviation' : 'FAILS'}, ${bstates} positions${cuts ? ` (${cuts} cut)` : ''}${count}, ${((Date.now() - t0) / 1000).toFixed(1)} s`);
-      if (args.audit && audited.failed) { console.log(`  COUNT FAILS first at X ${audited.first.rX}, Y ${audited.first.lY}: ${G.describe(audited.first.S)}`); return 'x'; }
+      if (args.audit && audited.failed) { console.log(`  INVARIANT FAILS first (${audited.first.why}): ${G.describe(audited.first.S)}`); return 'x'; }
       if (!ok) console.log(`  ${G.refute(S, X).join(', ')}`);
       return ok === (X === 0) ? 'w' : 'b';
     }

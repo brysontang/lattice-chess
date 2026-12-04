@@ -63,6 +63,9 @@ npm run prove
 
 # Cross-check the Lean rules against the JS engine (perft + game status)
 npm run crosscheck
+
+# Cross-check the race game and the winner's strategy in Lean against gamerace.mjs
+npm run racecheck
 ```
 
 ---
@@ -126,6 +129,7 @@ npm run crosscheck
 │       ├── instance.mjs      # A QBF as one position: every gadget checked in place, its lines played to mate
 │       ├── termrace.mjs      # One term's attack against one clock, as a race
 │       ├── gamerace.mjs      # The whole game as races: every controller, both attacks, both clocks
+│       ├── export-racecheck.mjs # Exports race positions for the Lean race game's cross-check
 │       ├── segment.mjs       # Guarded segments: channels, hostile lines, a turn
 │       ├── crossing.mjs      # Channel crossings and whole crossing regions
 │       ├── altar.mjs         # Altars: a clause's queens fight their way past a pawn

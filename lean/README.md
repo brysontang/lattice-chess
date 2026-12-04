@@ -7,7 +7,7 @@ cd lean
 lake build                 # type-check every proof and build the cross-check executable
 ```
 
-From the repository root, `npm run prove` does the same, and `npm run crosscheck` compares the Lean rules with the JavaScript engine (see below).
+From the repository root, `npm run prove` does the same, and `npm run crosscheck` compares the Lean rules with the JavaScript engine (see below). `npm run racecheck` compares the race game of `Race.lean` with `scripts/gadgets/gamerace.mjs` in the same way: every move and the winner's strategy, on positions from plays of the strategy against random moves (65 K positions in 5 seconds; 537 K with `--plays=2000`, all agreeing).
 
 ## Modules
 
@@ -30,7 +30,9 @@ From the repository root, `npm run prove` does the same, and `npm run crosscheck
 | `LatticeChess/SwitchForever.lean` | **The switch stays shut forever, on every board size:** whatever Black plays, the queen never gets through B → A, in any number of moves (`switch_shut_forever`). The same holds in the corner of any board of side at least 12 filled with wall, where the 4-move route A → B also works (`switch_shut_forever_any_size`, `switch_forward_any_size`). The kernel checks that the 128 positions arising against White's strategy form a closed set and pass the padding theorem's local checks; an induction gives every number of moves |
 | `LatticeChess/KnightSnake.lean` | **Forced wins of quadratic length, with or without the fifty-move rule.** A knight race whose routes snake back and forth through the pawn walls, for every board size `2H`: walls are stuck (`stuck`), the knight steps one cell at a time even where knights may ride several leaps (`knight_moves`), kings cannot move (`king_move_check`), and the faster knight wins (`race_wins`, `race_not_sooner`). Each half has a reservoir pawn whose pushes reset the clock, so the race also runs under the fifty-move rule (`race_wins50`). On every board with `N = 2H ≥ 28`, White forces mate in exactly `D` moves, where `N² ≤ 12 D + 32 N`, and in no fewer even with the rule (`snake_mate_length`). The formula draws exactly the 28×28 board that `scripts/gadgets/snake.mjs` checks with the engine (`snakePos_14`) |
 | `LatticeChess/Frame.lean` | **Padding: gadgets work on every board size.** A position on an `M × M` board, put in the corner of any bigger board filled with back-to-back pawn wall, has exactly the same legal moves leading to the same positions, provided it passes local checks that the kernel can decide (`legalMoves_embed`, `play_embed`, `frameB_sound`) |
+| `LatticeChess/Race.lean` | **The whole hardness game as races**, as `scripts/gadgets/gamerace.mjs` plays it: a `Spec` (the controllers, who owns each, the two attacks' terms, the clocks), the positions (`State`: each queen at home, on its way along an exit with the stops it has passed, or dead; each pawn's push; the clocks), every move of either side (`Spec.moves`), mate, and the winner's explicit strategy (`Spec.sigma`), with G₃'s good pushes (`Spec.goodPush`) |
 | `Crosscheck.lean` | Executable that recomputes perft, the per-move perft split and the game status for positions exported by the JS engine |
+| `RaceCheck.lean` | Executable (`lake exe racecheck`) that recomputes every move and the winner's strategy with `Race.lean` for race positions exported by `scripts/gadgets/export-racecheck.mjs`, and reports every disagreement |
 
 Every theorem depends only on Lean's standard axioms (`propext`, `Classical.choice`, `Quot.sound`). There is no `sorry` and no `native_decide`.
 
